@@ -1,0 +1,24 @@
+[gd_scene format=3 uid="uid://btsycfodcowml"]
+
+[ext_resource type="Script" uid="uid://blkyuj7bhkeaa" path="res://player.gd" id="1_kpjcp"]
+[ext_resource type="PackedScene" uid="uid://cvfx4v5j5yrad" path="res://Assets/Models/lowpoly_duck_animated.glb" id="2_kne1u"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_g8jwp"]
+radius = 0.26757813
+height = 0.7044678
+
+[node name="Player" type="CharacterBody3D" unique_id=471719011]
+collision_layer = 2
+script = ExtResource("1_kpjcp")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=462119286]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.012787819, 0.33197993, -0.04820536)
+shape = SubResource("CapsuleShape3D_g8jwp")
+
+[node name="Visuals" parent="." unique_id=1883392897 instance=ExtResource("2_kne1u")]
+
+[node name="Head" type="Node3D" parent="." unique_id=518502802]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.58696824, -0.20204073)
+
+[node name="Camera3D" type="Camera3D" parent="Head" unique_id=577620669]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.009397268, -0.07831043)

@@ -1,6 +1,9 @@
 [gd_scene format=3 uid="uid://cejdrpdofqurp"]
 
+[ext_resource type="PackedScene" uid="uid://btsycfodcowml" path="res://Player.tscn" id="1_a202f"]
+
 [sub_resource type="BoxShape3D" id="BoxShape3D_g8jwp"]
+size = Vector3(8, 0.1, 8)
 
 [sub_resource type="BoxMesh" id="BoxMesh_g8jwp"]
 size = Vector3(8, 0.1, 8)
@@ -15,3 +18,6 @@ debug_fill = false
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="Platform" unique_id=1253756391]
 mesh = SubResource("BoxMesh_g8jwp")
+
+[node name="Player" parent="." unique_id=471719011 instance=ExtResource("1_a202f")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.3379132, 0.16015548, 0.57701725)
