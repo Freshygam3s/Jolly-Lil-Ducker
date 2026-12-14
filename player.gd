@@ -2,8 +2,8 @@ extends CharacterBody3D
 
 @export_group("Movement")
 @export var move_speed := 4.0
-@export var max_bhop_speed := 14.0
-@export var ground_accel := 45.0
+@export var max_bhop_speed := 10.0
+@export var ground_accel := 15.0
 @export var air_accel := 18.0
 @export var jump_velocity := 3.0
 

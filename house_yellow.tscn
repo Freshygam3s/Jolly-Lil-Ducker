@@ -1,0 +1,12 @@
+[gd_scene format=3 uid="uid://d3skx235yf6ry"]
+
+[ext_resource type="PackedScene" uid="uid://br475yfpxde66" path="res://Assets/Models/House_yellow.glb" id="1_d7ruy"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_yt5vr"]
+size = Vector3(20, 10, 12)
+
+[node name="House_yellow" unique_id=468032757 instance=ExtResource("1_d7ruy")]
+transform = Transform3D(0.4, 0, 0, 0, 0.4, 0, 0, 0, 0.4, 0, 0, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." index="1" unique_id=2094129863]
+shape = SubResource("BoxShape3D_yt5vr")
