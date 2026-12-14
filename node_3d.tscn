@@ -1,12 +1,14 @@
 [gd_scene format=3 uid="uid://cejdrpdofqurp"]
 
 [ext_resource type="PackedScene" uid="uid://btsycfodcowml" path="res://Player.tscn" id="1_a202f"]
+[ext_resource type="Material" uid="uid://bx44rv3iomjpj" path="res://Assets/Textures/Snow/Snow014_1K-PNG/Snow014_1K-PNG.tres" id="1_noarx"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_g8jwp"]
-size = Vector3(8, 0.1, 8)
+size = Vector3(30, 0.1, 30)
 
 [sub_resource type="BoxMesh" id="BoxMesh_g8jwp"]
-size = Vector3(8, 0.1, 8)
+material = ExtResource("1_noarx")
+size = Vector3(30, 0.1, 30)
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_gnksb"]
 sky_top_color = Color(0.5366759, 0.6054143, 0.8744768, 1)
@@ -24,6 +26,7 @@ background_mode = 2
 sky = SubResource("Sky_h8bx7")
 ambient_light_source = 3
 fog_mode = 1
+fog_density = 1.0
 volumetric_fog_density = 0.02
 volumetric_fog_length = 27.17
 volumetric_fog_detail_spread = 0.5176325

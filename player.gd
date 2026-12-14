@@ -1,7 +1,10 @@
 extends CharacterBody3D
 
 @export_group("Movement")
-@export var move_speed := 5.0
+@export var move_speed := 4.0
+@export var max_bhop_speed := 14.0
+@export var ground_accel := 45.0
+@export var air_accel := 18.0
 @export var jump_velocity := 3.0
 
 @export_group("Camera")
@@ -81,8 +84,10 @@ func _physics_process(delta: float) -> void:
 		if not is_on_floor():
 			velocity.y -= _gravity * delta
 
+		var jumped := false
 		if (Input.is_action_just_pressed("ui_accept") or Input.is_key_pressed(KEY_SPACE)) and is_on_floor():
 			velocity.y = jump_velocity
+			jumped = true
 
 		var input_x := Input.get_axis("ui_left", "ui_right")
 		var input_z := Input.get_axis("ui_up", "ui_down")
@@ -95,18 +100,27 @@ func _physics_process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_S):
 			input_z += 1.0
 		var input_dir := Vector2(clampf(input_x, -1.0, 1.0), clampf(input_z, -1.0, 1.0))
+		var wish_dir := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 
-		var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
+		if is_on_floor() and not jumped:
+			# Ground friction applies only when you stay on the floor instead of chaining a hop
+			velocity.x = move_toward(velocity.x, wish_dir.x * move_speed, ground_accel * delta)
+			velocity.z = move_toward(velocity.z, wish_dir.z * move_speed, ground_accel * delta)
+		elif wish_dir != Vector3.ZERO:
+			# Air-strafe acceleration preserves momentum and builds speed when turning into strafes
+			var current_speed := Vector2(velocity.x, velocity.z).dot(Vector2(wish_dir.x, wish_dir.z))
+			var add_speed := clampf(move_speed - current_speed, 0.0, air_accel * delta)
+			velocity.x += wish_dir.x * add_speed
+			velocity.z += wish_dir.z * add_speed
 
-		if direction != Vector3.ZERO:
-			velocity.x = direction.x * move_speed
-			velocity.z = direction.z * move_speed
-		else:
-			velocity.x = move_toward(velocity.x, 0.0, move_speed)
-			velocity.z = move_toward(velocity.z, 0.0, move_speed)
+		var horiz_vel := Vector2(velocity.x, velocity.z)
+		if horiz_vel.length() > max_bhop_speed:
+			horiz_vel = horiz_vel.normalized() * max_bhop_speed
+			velocity.x = horiz_vel.x
+			velocity.z = horiz_vel.y
 
 		move_and_slide()
-		_pick_animation(direction)
+		_pick_animation(wish_dir)
 
 	_apply_animation()
 

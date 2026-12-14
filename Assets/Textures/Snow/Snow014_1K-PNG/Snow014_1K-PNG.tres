@@ -1,0 +1,24 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://bx44rv3iomjpj"]
+
+[ext_resource type="Texture2D" uid="uid://rq7vchaegi2o" path="res://Assets/Textures/Snow/Snow014_1K-PNG/Snow014_1K-PNG_AmbientOcclusion.png" id="AmbientOcclusion"]
+[ext_resource type="Texture2D" uid="uid://cb7laupia6fhy" path="res://Assets/Textures/Snow/Snow014_1K-PNG/Snow014_1K-PNG_Color.png" id="Color"]
+[ext_resource type="Texture2D" uid="uid://br0c7tou4lfqm" path="res://Assets/Textures/Snow/Snow014_1K-PNG/Snow014_1K-PNG_Displacement.png" id="Displacement"]
+[ext_resource type="Texture2D" uid="uid://bqyeuu1ufvjoq" path="res://Assets/Textures/Snow/Snow014_1K-PNG/Snow014_1K-PNG_NormalGL.png" id="NormalGL"]
+[ext_resource type="Texture2D" uid="uid://p65blkpmmnk8" path="res://Assets/Textures/Snow/Snow014_1K-PNG/Snow014_1K-PNG_Roughness.png" id="Roughness"]
+
+[resource]
+albedo_texture = ExtResource("Color")
+roughness_texture = ExtResource("Roughness")
+roughness_texture_channel = 4
+normal_enabled = true
+normal_texture = ExtResource("NormalGL")
+ao_enabled = true
+ao_texture = ExtResource("AmbientOcclusion")
+ao_texture_channel = 4
+heightmap_enabled = true
+heightmap_texture = ExtResource("Displacement")
+subsurf_scatter_enabled = true
+subsurf_scatter_strength = 0.5
+uv1_scale = Vector3(0.32, 0.32, 0.32)
+uv1_triplanar = true
+uv1_world_triplanar = true
