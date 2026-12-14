@@ -8,6 +8,26 @@ size = Vector3(8, 0.1, 8)
 [sub_resource type="BoxMesh" id="BoxMesh_g8jwp"]
 size = Vector3(8, 0.1, 8)
 
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_gnksb"]
+sky_top_color = Color(0.5366759, 0.6054143, 0.8744768, 1)
+sky_horizon_color = Color(0.6262237, 0.63425934, 0.65033275, 1)
+sky_curve = 0.10606626
+ground_bottom_color = Color(0.9474222, 0.93724316, 0.9220907, 1)
+ground_curve = 0.008122537
+
+[sub_resource type="Sky" id="Sky_h8bx7"]
+sky_material = SubResource("ProceduralSkyMaterial_gnksb")
+process_mode = 1
+
+[sub_resource type="Environment" id="Environment_g8jwp"]
+background_mode = 2
+sky = SubResource("Sky_h8bx7")
+ambient_light_source = 3
+fog_mode = 1
+volumetric_fog_density = 0.02
+volumetric_fog_length = 27.17
+volumetric_fog_detail_spread = 0.5176325
+
 [node name="Node3D" type="Node3D" unique_id=1034999965]
 
 [node name="Platform" type="StaticBody3D" parent="." unique_id=1952593933]
@@ -21,3 +41,9 @@ mesh = SubResource("BoxMesh_g8jwp")
 
 [node name="Player" parent="." unique_id=471719011 instance=ExtResource("1_a202f")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.3379132, 0.16015548, 0.57701725)
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=745888131]
+environment = SubResource("Environment_g8jwp")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=991598379]
+transform = Transform3D(0.70710677, -0.49999997, 0.49999997, 0, 0.70710677, 0.70710677, -0.70710677, -0.49999997, 0.49999997, 0, 17.782024, 0)
