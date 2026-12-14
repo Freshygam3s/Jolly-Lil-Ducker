@@ -1,3 +1,17 @@
 [gd_scene format=3 uid="uid://cejdrpdofqurp"]
 
+[sub_resource type="BoxShape3D" id="BoxShape3D_g8jwp"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_g8jwp"]
+size = Vector3(8, 0.1, 8)
+
 [node name="Node3D" type="Node3D" unique_id=1034999965]
+
+[node name="Platform" type="StaticBody3D" parent="." unique_id=1952593933]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Platform" unique_id=810555303]
+shape = SubResource("BoxShape3D_g8jwp")
+debug_fill = false
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Platform" unique_id=1253756391]
+mesh = SubResource("BoxMesh_g8jwp")
