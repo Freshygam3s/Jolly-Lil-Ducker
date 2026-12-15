@@ -3,6 +3,7 @@ extends RigidBody3D
 ## Throwable snow globe grenade.
 ##
 ##   ICE_MOLOTOV  shatters on first impact -> IceField on the ground
+##                (shot out of the air by a candy cane shard -> IcicleStorm)
 ##   SNOW_CLOUD   pops once it has landed and settled -> SnowCloud
 ##
 ## Usage:
@@ -22,6 +23,13 @@ const GLOBE_CENTER := Vector3(0.0, 0.745, -0.994)
 @export var model_scale := 0.12
 ## Damage per second of the ice it leaves behind (the snow cloud does none).
 @export var damage := 12.0
+
+@export_group("Shooting it")
+## How close a shard has to pass, in metres. Flying ice molotovs only.
+@export var shoot_radius := 0.35
+## Added for every metre between the shooter and the globe, to make up for how small
+## it looks from far away.
+@export var shoot_radius_per_metre := 0.03
 
 @export_group("Snow cloud fuse")
 ## Never pops sooner than this after first touching something.
@@ -58,6 +66,7 @@ static func create(grenade_kind: Kind, globe_model: PackedScene) -> Grenade:
 
 
 func _ready() -> void:
+	add_to_group("globe")
 	mass = 0.5
 	continuous_cd = true
 	contact_monitor = true
@@ -131,6 +140,17 @@ func _physics_process(delta: float) -> void:
 
 func detonate() -> void:
 	_pending = true
+
+
+## Can it still be shot out of the air?
+func is_shootable() -> bool:
+	return kind == Kind.ICE_MOLOTOV and not _landed and not _pending and not _detonated
+
+
+## Gone without leaving ice on the ground (the icicle storm takes over).
+func shatter() -> void:
+	_detonated = true
+	queue_free()
 
 
 func _explode() -> void:

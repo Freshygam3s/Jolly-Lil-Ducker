@@ -6,6 +6,8 @@ extends Node3D
 
 ## `shape` says which of the body's collision shapes was hit (head or body).
 signal hit(body: Node, shape: int)
+## Hit a flying ice molotov.
+signal hit_globe(globe: Grenade)
 
 # Longest direction through the model and its middle, so it can fly point first
 # (white point in front, so the shooter sees the red end against the snow).
@@ -21,6 +23,7 @@ var stick_time := 4.0
 
 var _visual: Node3D
 var _velocity := Vector3.ZERO
+var _eye := Vector3.ZERO
 var _sweep_from := Vector3.ZERO
 var _exclude: Array[RID] = []
 var _age := 0.0
@@ -31,6 +34,7 @@ var _age := 0.0
 ## starts at the end of the cane, and slides onto that line during the first metres.
 func fire(model: PackedScene, eye: Vector3, muzzle: Vector3, velocity: Vector3, shooter: Node) -> void:
 	_velocity = velocity
+	_eye = eye
 	_sweep_from = eye
 	if shooter is CollisionObject3D:
 		_exclude.append((shooter as CollisionObject3D).get_rid())
@@ -61,6 +65,14 @@ func _physics_process(delta: float) -> void:
 	query.exclude = _exclude
 	query.hit_from_inside = true # eye pressed right into someone
 	var result := get_world_3d().direct_space_state.intersect_ray(query)
+
+	var globe := _globe_between(_sweep_from, result.get("position", next))
+	if globe:
+		set_physics_process(false)
+		hit_globe.emit(globe)
+		queue_free()
+		return
+
 	if result.is_empty():
 		global_position = next
 		_sweep_from = next
@@ -84,3 +96,15 @@ func _physics_process(delta: float) -> void:
 		t.tween_callback(queue_free)
 	else:
 		queue_free()
+
+
+## Globes are small and fast, so passing close by counts as a hit.
+func _globe_between(from: Vector3, to: Vector3) -> Grenade:
+	for globe: Grenade in get_tree().get_nodes_in_group("globe"):
+		if not globe.is_shootable():
+			continue
+		var at := globe.global_position
+		var reach := globe.shoot_radius + globe.shoot_radius_per_metre * at.distance_to(_eye)
+		if Geometry3D.get_closest_point_to_segment(at, from, to).distance_to(at) <= reach:
+			return globe
+	return null

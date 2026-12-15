@@ -8,6 +8,8 @@ extends Node3D
 ##   weap_next    wheel up     next weapon  (cancels a charge, nothing is thrown)
 ##   weap_prev    wheel down   previous weapon
 ##   keys 1-9 also select a weapon directly.
+##   Combo: throw the ice molotov, shoot it out of the air with the candy cane, and
+##   icicles rain down below it.
 ##   Candy cane: hold attack to shoot shards, R reloads (also automatic when the
 ##   magazine is empty). When every magazine is gone the duck bites the tip off, and
 ##   from then on attack stabs and right click backstabs: 150 damage from behind,
@@ -79,6 +81,8 @@ const BACKSTAB_ANGLE := 60.0
 # It's a head hit if the name of the collision shape that was hit starts with
 # "Head" (see HeadShape and BodyShape in Player.tscn).
 const ICE_MOLOTOV_DAMAGE := 6.0 # per second in the ice, no head hits
+const ICICLE_DAMAGE := 20.0 # each one, when the molotov is shot out of the air
+const ICICLE_HEAD_DAMAGE := 30.0
 const CANE_SHARD_DAMAGE := 16.0
 const CANE_SHARD_HEAD_DAMAGE := 22.5
 const CANE_STAB_DAMAGE := 35.0
@@ -87,6 +91,8 @@ const CANE_BACKSTAB_DAMAGE := 150.0 # head or body
 # The snow cloud only hides people, so it does no damage.
 
 var _enabled := true
+var _throw_count := 0
+var _globe_gone := false   # thrown it, but the next one isn't out yet
 var _trigger := false      # attack is being held on a weapon that shoots
 var _next_shot := 0.0      # in Time.get_ticks_msec()
 var _pose_tween: Tween # moves the held weapon (pulling it out, biting, stabbing)
@@ -286,14 +292,17 @@ func _update_pose(delta: float) -> void:
 
 
 func equip(i: int) -> void:
-	if weapons.is_empty() or _state in [State.THROWING, State.BITING, State.STABBING, State.BACKSTABBING]:
+	if weapons.is_empty() or _state in [State.BITING, State.STABBING, State.BACKSTABBING]:
 		return
+	if _state == State.THROWING and not _globe_gone:
+		return # still in the hand; once it's gone you can switch right away
 	var idx := wrapi(i, 0, weapons.size())
 	if idx == _index:
 		return
 	if _state == State.SHAKING:
 		_cancel_shake() # switching mid-charge cancels the throw
 	_state = State.IDLE # switching mid-reload cancels the reload
+	_globe_gone = false
 	_trigger = false
 	_index = idx
 	_show_held()
@@ -545,6 +554,8 @@ func _throw_anim(pivot: Node3D) -> Tween:
 
 func _throw(w: WeaponData) -> void:
 	_state = State.THROWING
+	_throw_count += 1
+	var this_throw := _throw_count
 	_sync(false)
 	var pivot := _held
 	await _throw_anim(pivot).finished
@@ -553,8 +564,12 @@ func _throw(w: WeaponData) -> void:
 	w.ammo -= 1
 	ammo_changed.emit(w)
 	pivot.visible = false # the globe has left your hand
+	_globe_gone = true
 
 	await get_tree().create_timer(w.cooldown).timeout
+	if not _globe_gone or this_throw != _throw_count:
+		return # already switched to something else
+	_globe_gone = false
 	_state = State.IDLE
 	_charged = false
 	if w.ammo > 0:
@@ -573,16 +588,17 @@ func _send_throw() -> void:
 	var extra := Vector3.ZERO
 	if _thrower is CharacterBody3D:
 		extra = (_thrower as CharacterBody3D).velocity
-	_rpc_spawn_grenade.rpc(_index, from, dir, extra)
+	_rpc_spawn_grenade.rpc(_index, _throw_count, from, dir, extra)
 
 
 ## Runs on EVERY peer (including the thrower), so everyone sees the grenade.
 @rpc("authority", "call_local", "reliable")
-func _rpc_spawn_grenade(index: int, from: Vector3, dir: Vector3, extra_velocity: Vector3) -> void:
+func _rpc_spawn_grenade(index: int, number: int, from: Vector3, dir: Vector3, extra_velocity: Vector3) -> void:
 	var w := weapons[index]
 	var g := Grenade.create(w.grenade_kind, w.model)
 	g.model_scale = w.hold_scale # same size as the one in the hand
 	g.damage = w.damage
+	g.name = "Globe_%s_%d" % [_thrower.name, number] # same on every peer, see _rpc_shatter_globe
 	get_tree().current_scene.add_child(g)
 	g.throw(from, dir, w.throw_speed, _thrower)
 	g.linear_velocity += extra_velocity
@@ -671,18 +687,40 @@ func _rpc_spawn_shard(index: int, eye: Vector3, muzzle: Vector3, dir: Vector3) -
 	shard.fire(w.shard_model, eye, muzzle, dir * w.shard_speed, _thrower)
 	if _is_local:
 		shard.hit.connect(_on_shard_hit.bind(w))
+		shard.hit_globe.connect(_on_globe_hit)
 	if _held:
 		_recoil(_held, w)
 
 
 func _on_shard_hit(body: Node, shape: int, w: WeaponData) -> void:
 	if body.has_method("take_damage"):
-		var headshot := _is_head(body, shape)
+		var headshot := is_head(body, shape)
 		_rpc_hit.rpc(body.get_path(), w.shard_head_damage if headshot else w.shard_damage)
 		hit_landed.emit(headshot)
 
 
-func _is_head(body: Node, shape: int) -> bool:
+func _on_globe_hit(globe: Grenade) -> void:
+	_rpc_shatter_globe.rpc(String(globe.name), globe.global_position, randi())
+	hit_landed.emit(false)
+
+
+## Runs on every peer, so everyone sees the same icicles. Works on anybody's molotov.
+@rpc("authority", "call_local", "reliable")
+func _rpc_shatter_globe(globe_name: String, at: Vector3, random_seed: int) -> void:
+	var globe := get_tree().current_scene.get_node_or_null(globe_name) as Grenade
+	if globe:
+		globe.shatter()
+	var storm := IcicleStorm.new()
+	storm.damage = ICICLE_DAMAGE
+	storm.head_damage = ICICLE_HEAD_DAMAGE
+	get_tree().current_scene.add_child(storm)
+	storm.global_position = at
+	storm.start(random_seed)
+	if _is_local:
+		storm.hit.connect(hit_landed.emit)
+
+
+static func is_head(body: Node, shape: int) -> bool:
 	if body is CollisionObject3D:
 		var collision := body as CollisionObject3D
 		var shape_node := collision.shape_owner_get_owner(collision.shape_find_owner(shape)) as Node
@@ -691,7 +729,7 @@ func _is_head(body: Node, shape: int) -> bool:
 
 
 func _stab_damage(w: WeaponData, hit: Dictionary) -> float:
-	return w.head_damage if _is_head(hit.collider, hit.shape) else w.damage
+	return w.head_damage if is_head(hit.collider, hit.shape) else w.damage
 
 
 func _recoil(pivot: Node3D, w: WeaponData) -> void:
@@ -823,7 +861,7 @@ func _stab_hit(w: WeaponData) -> void:
 	var hit := _stab_target(w.reach)
 	if not hit.is_empty():
 		_rpc_hit.rpc(hit.collider.get_path(), _stab_damage(w, hit))
-		hit_landed.emit(_is_head(hit.collider, hit.shape))
+		hit_landed.emit(is_head(hit.collider, hit.shape))
 
 
 ## Right click with the sharp cane: slower than a stab, but deadly from behind.
@@ -890,7 +928,7 @@ func _backstab_hit(w: WeaponData) -> void:
 		_rpc_backstab_hit.rpc(hit.collider.get_path(), w.backstab_damage)
 	else:
 		_rpc_hit.rpc(hit.collider.get_path(), _stab_damage(w, hit))
-	hit_landed.emit(_is_head(hit.collider, hit.shape))
+	hit_landed.emit(is_head(hit.collider, hit.shape))
 
 
 ## Are we behind the target, judging by which way it's facing? Looking up or down
@@ -947,7 +985,7 @@ func _touching(query: PhysicsShapeQueryParameters3D) -> Dictionary:
 	var found := {}
 	for hit in get_world_3d().direct_space_state.intersect_shape(query):
 		if hit.collider.has_method("take_damage"):
-			if not _is_head(hit.collider, hit.shape):
+			if not is_head(hit.collider, hit.shape):
 				return hit
 			found = hit
 	return found

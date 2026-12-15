@@ -8,9 +8,9 @@ extends Resource
 @export var model: PackedScene
 @export var is_grenade := true
 @export var grenade_kind: Grenade.Kind = Grenade.Kind.ICE_MOLOTOV
-@export var ammo := 3
+@export var ammo := 5
 @export var max_ammo := 5
-@export var throw_speed := 14.0
+@export var throw_speed := 40.0
 ## Seconds after a throw before you can do anything else (and the next one appears).
 @export var cooldown := 0.8
 
@@ -35,7 +35,8 @@ extends Resource
 ## Shards left outside the magazine.
 @export var reserve := 0
 @export var reload_time := 1.2
-@export var shard_speed := 40.0
+## Has to be a good deal faster than throw_speed, or thrown globes can't be shot down.
+@export var shard_speed := 80.0
 ## Seconds between shots.
 @export var fire_interval := 0.3
 

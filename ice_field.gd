@@ -33,7 +33,7 @@ func _ready() -> void:
 	get_tree().create_timer(duration).timeout.connect(_end)
 
 
-func _ice_material() -> StandardMaterial3D:
+static func ice_material() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.65, 0.92, 1.0, 0.8)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -82,7 +82,7 @@ func _build_disc() -> void:
 
 
 func _build_spikes() -> void:
-	var mat := _ice_material()
+	var mat := ice_material()
 	var count := int(radius * 7.0)
 	for i in count:
 		var h := randf_range(0.5, 1.5)
@@ -134,7 +134,7 @@ func _build_shards() -> void:
 
 	var shard := BoxMesh.new()
 	shard.size = Vector3(0.05, 0.16, 0.05)
-	shard.material = _ice_material()
+	shard.material = ice_material()
 
 	var p := GPUParticles3D.new()
 	p.amount = 60
