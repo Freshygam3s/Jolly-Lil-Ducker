@@ -2,6 +2,9 @@
 
 [ext_resource type="Script" uid="uid://blkyuj7bhkeaa" path="res://player.gd" id="1_kpjcp"]
 [ext_resource type="PackedScene" uid="uid://cvfx4v5j5yrad" path="res://Assets/Models/lowpoly_duck_animated.glb" id="2_kne1u"]
+[ext_resource type="Script" uid="uid://cgythbsou5o7g" path="res://weapon_manager.gd" id="3_kne1u"]
+[ext_resource type="PackedScene" uid="uid://c1uw0ge6s0o4" path="res://Models/Snowglobe_House.glb" id="4_cxr5p"]
+[ext_resource type="PackedScene" uid="uid://ct6t1bbyaj0my" path="res://Models/Snowglobe_Snowman.glb" id="5_tdg3f"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_g8jwp"]
 radius = 0.26757813
@@ -22,3 +25,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.58696824, -0.20204073)
 
 [node name="Camera3D" type="Camera3D" parent="Head" unique_id=577620669]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.009397268, -0.07831043)
+
+[node name="Hand" type="Node3D" parent="Head/Camera3D" unique_id=1393095576]
+script = ExtResource("3_kne1u")
+ice_globe = ExtResource("4_cxr5p")
+cloud_globe = ExtResource("5_tdg3f")

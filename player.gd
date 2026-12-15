@@ -24,6 +24,9 @@ extends CharacterBody3D
 @onready var head: Node3D = $Head
 @onready var camera: Camera3D = $Head/Camera3D
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var health := 100.0
+var _slow := 1.0
+var _slow_until := 0.0
 
 func _enter_tree() -> void:
 	# Standard MultiplayerSpawner convention: node name equals peer ID
@@ -59,6 +62,8 @@ func _ready() -> void:
 
 func _hide_local_mesh_keep_shadow() -> void:
 	for node in find_children("*", "MeshInstance3D", true, false):
+		if camera and camera.is_ancestor_of(node):
+			continue # leave the held weapon visible
 		if node is MeshInstance3D:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
@@ -101,15 +106,18 @@ func _physics_process(delta: float) -> void:
 			input_z += 1.0
 		var input_dir := Vector2(clampf(input_x, -1.0, 1.0), clampf(input_z, -1.0, 1.0))
 		var wish_dir := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
+		var speed := move_speed
+		if Time.get_ticks_msec() < _slow_until:
+			speed *= _slow
 
 		if is_on_floor() and not jumped:
 			# Ground friction applies only when you stay on the floor instead of chaining a hop
-			velocity.x = move_toward(velocity.x, wish_dir.x * move_speed, ground_accel * delta)
-			velocity.z = move_toward(velocity.z, wish_dir.z * move_speed, ground_accel * delta)
+			velocity.x = move_toward(velocity.x, wish_dir.x * speed, ground_accel * delta)
+			velocity.z = move_toward(velocity.z, wish_dir.z * speed, ground_accel * delta)
 		elif wish_dir != Vector3.ZERO:
 			# Air-strafe acceleration preserves momentum and builds speed when turning into strafes
 			var current_speed := Vector2(velocity.x, velocity.z).dot(Vector2(wish_dir.x, wish_dir.z))
-			var add_speed := clampf(move_speed - current_speed, 0.0, air_accel * delta)
+			var add_speed := clampf(speed - current_speed, 0.0, air_accel * delta)
 			velocity.x += wish_dir.x * add_speed
 			velocity.z += wish_dir.z * add_speed
 
@@ -143,3 +151,20 @@ func _find_clip(clips: PackedStringArray, keywords: Array[String]) -> StringName
 			if kw in clip.to_lower():
 				return StringName(clip)
 	return StringName(clips[0]) if clips.size() > 0 else &""
+
+# Called by IceField on every peer, so only the owner of this player applies it.
+func apply_ice(damage: float, slow: float, seconds: float) -> void:
+	if not is_multiplayer_authority():
+		return
+	health -= damage
+	_slow = slow
+	_slow_until = Time.get_ticks_msec() + seconds * 1000.0
+	
+var _fog: ColorRect
+func enter_snow_cloud() -> void:
+	if _fog:
+		create_tween().tween_property(_fog, "color:a", 0.85, 0.4)
+
+func exit_snow_cloud() -> void:
+	if _fog:
+		create_tween().tween_property(_fog, "color:a", 0.0, 0.6)
