@@ -5,18 +5,29 @@
 [ext_resource type="Script" uid="uid://cgythbsou5o7g" path="res://weapon_manager.gd" id="3_kne1u"]
 [ext_resource type="PackedScene" uid="uid://c1uw0ge6s0o4" path="res://Models/Snowglobe_House.glb" id="4_cxr5p"]
 [ext_resource type="PackedScene" uid="uid://ct6t1bbyaj0my" path="res://Models/Snowglobe_Snowman.glb" id="5_tdg3f"]
+[ext_resource type="Script" uid="uid://bn5kk1lcmj1p1" path="res://health.gd" id="6_health"]
+[ext_resource type="PackedScene" uid="uid://cdtgilgaoylqf" path="res://Models/CandyCane_Normal.glb" id="7_cane"]
+[ext_resource type="PackedScene" uid="uid://cutu3isjvq8u" path="res://Models/CandyCane_Sharp.glb" id="8_sharp"]
+[ext_resource type="PackedScene" uid="uid://cm2r7ke4ecn3p" path="res://Models/cane_shard.glb" id="9_shard"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_g8jwp"]
-radius = 0.26757813
-height = 0.7044678
+radius = 0.07861328
+height = 0.30914307
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_a0tk4"]
+height = 1.529541
 
 [node name="Player" type="CharacterBody3D" unique_id=471719011]
 collision_layer = 2
 script = ExtResource("1_kpjcp")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=462119286]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.012787819, 0.33197993, -0.04820536)
+[node name="HeadShape" type="CollisionShape3D" parent="." unique_id=462119286]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.01286608, 0.5296422, -0.17621186)
 shape = SubResource("CapsuleShape3D_g8jwp")
+
+[node name="BodyShape" type="CollisionShape3D" parent="." unique_id=1318886301]
+transform = Transform3D(0.36, 0, 0, 0, -0.0013827018, 0.35999736, 0, -0.35999736, -0.0013827018, 0, 0.20943043, -0.020258643)
+shape = SubResource("CapsuleShape3D_a0tk4")
 
 [node name="Visuals" parent="." unique_id=1883392897 instance=ExtResource("2_kne1u")]
 
@@ -30,3 +41,9 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.009397268, -0.07831043)
 script = ExtResource("3_kne1u")
 ice_globe = ExtResource("4_cxr5p")
 cloud_globe = ExtResource("5_tdg3f")
+candy_cane = ExtResource("7_cane")
+candy_cane_sharp = ExtResource("8_sharp")
+cane_shard = ExtResource("9_shard")
+
+[node name="Health" type="Node" parent="." unique_id=2115167256]
+script = ExtResource("6_health")

@@ -1,7 +1,7 @@
 class_name WeaponData
 extends Resource
-## One weapon slot. WeaponManager builds two grenade slots for you from the
-## globe models, but you can also make these in the editor
+## One weapon slot. WeaponManager builds the two globe grenades and the candy cane
+## for you, but you can also make these in the editor
 ## (right-click in FileSystem -> New Resource -> WeaponData) for other weapons.
 
 @export var display_name := "Weapon"
@@ -13,6 +13,44 @@ extends Resource
 @export var throw_speed := 14.0
 ## Seconds after a throw before you can do anything else (and the next one appears).
 @export var cooldown := 0.8
+
+## Every weapon has its own numbers. For the built-in weapons they are set at the
+## top of weapon_manager.gd, so change them there.
+@export_group("Damage")
+## Body damage. For the ice molotov: damage per second to anyone standing in the ice.
+@export var damage := 0.0
+## Damage when it hits the head. Not used by the ice, which has no head hits.
+@export var head_damage := 0.0
+## The same two numbers for the shards of a weapon that shoots.
+@export var shard_damage := 0.0
+@export var shard_head_damage := 0.0
+## Right click from behind. Always this much, wherever it lands.
+@export var backstab_damage := 0.0
+
+@export_group("Shards")
+## If set, attack shoots these (hold to keep firing). `ammo` is what's in the
+## magazine and `max_ammo` is the magazine size. When the magazine and the reserve
+## are both empty the weapon turns into its sharp model, see Melee.
+@export var shard_model: PackedScene
+## Shards left outside the magazine.
+@export var reserve := 0
+@export var reload_time := 1.2
+@export var shard_speed := 40.0
+## Seconds between shots.
+@export var fire_interval := 0.3
+
+@export_group("Melee")
+## Attack stabs instead of throwing (set is_grenade to false).
+@export var is_melee := false
+## How far the stab reaches, in metres.
+@export var reach := 1.4
+## If set, the tip gets bitten off and the weapon becomes this model: once the
+## shards are gone, or on the first attack if it has no shards.
+@export var sharp_model: PackedScene
+@export var sharp_center := Vector3.ZERO
+@export var sharp_rotation_degrees := Vector3.ZERO
+## Changes while playing: has the tip been bitten off yet?
+var sharpened := false
 
 @export_group("Viewmodel")
 ## Offset from the Hand node.

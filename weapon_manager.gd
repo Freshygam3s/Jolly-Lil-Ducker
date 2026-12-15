@@ -5,9 +5,13 @@ extends Node3D
 ##
 ## Controls (set these up in Project Settings -> Input Map):
 ##   attack       left mouse   HOLD = charge (shake, then lift + whirlpool), RELEASE = throw
-##   weapon_next  wheel down   next weapon  (cancels a charge, nothing is thrown)
-##   weapon_prev  wheel up     previous weapon
+##   weap_next    wheel up     next weapon  (cancels a charge, nothing is thrown)
+##   weap_prev    wheel down   previous weapon
 ##   keys 1-9 also select a weapon directly.
+##   Candy cane: hold attack to shoot shards, R reloads (also automatic when the
+##   magazine is empty). When every magazine is gone the duck bites the tip off, and
+##   from then on attack stabs and right click backstabs: 150 damage from behind,
+##   a normal stab from anywhere else.
 ##
 ## Everybody sees the held globe, its shake and the "charged" lift (the state is
 ## sent to the other players). The snow inside the globe is only built for the
@@ -18,19 +22,24 @@ extends Node3D
 
 signal weapon_changed(weapon: WeaponData)
 signal ammo_changed(weapon: WeaponData)
+## One of our shards or stabs hit somebody (only on the attacker's machine).
+signal hit_landed(headshot: bool)
 ## For non-grenade weapons you add later: connect this and do your own thing.
 signal other_weapon_fired(weapon: WeaponData)
 
-enum State { IDLE, SHAKING, THROWING }
+enum State { IDLE, SHAKING, THROWING, BITING, STABBING, RELOADING, BACKSTABBING }
 
 ## Settings switch for the snow inside the globe (only the holder ever sees it).
 ## From your settings menu: WeaponManager.snow_enabled = false. Needs Godot 4.1+.
 static var snow_enabled := true
 
-## Leave empty to get the two snow globe grenades built from the models below.
+## Leave empty to get the snow globes and the candy cane built from the models below.
 @export var weapons: Array[WeaponData] = []
 @export var ice_globe: PackedScene   # Snowglobe_Snowman.glb
 @export var cloud_globe: PackedScene # Snowglobe_House.glb
+@export var candy_cane: PackedScene  # CandyCane_Normal.glb
+@export var candy_cane_sharp: PackedScene # CandyCane_Sharp.glb
+@export var cane_shard: PackedScene  # cane_shard.glb, what the candy cane shoots
 
 @export_group("Shake")
 ## Seconds for the shake to reach full strength.
@@ -57,6 +66,31 @@ const SNOW_TOP := 0.9
 const SNOW_RADIUS := 0.95 # how close to the glass the flakes may get
 const WALL_MARGIN := 0.97 # fraction of the width at each height they may use
 
+# Where the duck's beak is, seen from the hand node (just below the screen for the holder).
+const MOUTH := Vector3(0.0, -0.1, -0.11)
+# Hand to tip of the unbitten cane, in model units.
+const CANE_LENGTH := 3.2
+const CANE_MAG_SIZE := 20
+const CANE_MAGS := 3 # including the one that's loaded
+# How far from directly behind someone still counts as behind, in degrees.
+const BACKSTAB_ANGLE := 60.0
+
+# ---- Damage of every weapon. Players have 100 health.
+# It's a head hit if the name of the collision shape that was hit starts with
+# "Head" (see HeadShape and BodyShape in Player.tscn).
+const ICE_MOLOTOV_DAMAGE := 6.0 # per second in the ice, no head hits
+const CANE_SHARD_DAMAGE := 16.0
+const CANE_SHARD_HEAD_DAMAGE := 22.5
+const CANE_STAB_DAMAGE := 35.0
+const CANE_STAB_HEAD_DAMAGE := 52.5
+const CANE_BACKSTAB_DAMAGE := 150.0 # head or body
+# The snow cloud only hides people, so it does no damage.
+
+var _enabled := true
+var _trigger := false      # attack is being held on a weapon that shoots
+var _next_shot := 0.0      # in Time.get_ticks_msec()
+var _pose_tween: Tween # moves the held weapon (pulling it out, biting, stabbing)
+var _nod: HeadNod
 var _index := -1
 var _state := State.IDLE
 var _held: Node3D          # pivot that holds everything
@@ -104,6 +138,8 @@ func _ready() -> void:
 			weapons.append(_globe_weapon("Ice Molotov", ice_globe, Grenade.Kind.ICE_MOLOTOV))
 		if cloud_globe:
 			weapons.append(_globe_weapon("Snow Cloud", cloud_globe, Grenade.Kind.SNOW_CLOUD))
+		if candy_cane and candy_cane_sharp:
+			weapons.append(_cane_weapon())
 	else:
 		# resources from the editor are shared between all players: give each its own ammo
 		for i in weapons.size():
@@ -123,16 +159,54 @@ func _globe_weapon(title: String, scene: PackedScene, kind: Grenade.Kind) -> Wea
 	w.model = scene
 	w.is_grenade = true
 	w.grenade_kind = kind
+	if kind == Grenade.Kind.ICE_MOLOTOV:
+		w.damage = ICE_MOLOTOV_DAMAGE
 	w.hold_center = Grenade.GLOBE_CENTER
 	w.hold_position = Vector3(0.4, -0.25, -0.5) # right hand (make X negative for left), pushed out so the whole globe shows
 	w.hold_scale = 0.08
 	return w
 
 
+func _cane_weapon() -> WeaponData:
+	var w := WeaponData.new()
+	w.display_name = "Candy Cane"
+	w.model = candy_cane
+	w.sharp_model = candy_cane_sharp
+	w.is_grenade = false
+	w.is_melee = true
+	w.cooldown = 0.15
+	w.damage = CANE_STAB_DAMAGE
+	w.head_damage = CANE_STAB_HEAD_DAMAGE
+	w.backstab_damage = CANE_BACKSTAB_DAMAGE
+	w.shard_damage = CANE_SHARD_DAMAGE
+	w.shard_head_damage = CANE_SHARD_HEAD_DAMAGE
+	w.shard_model = cane_shard
+	w.ammo = CANE_MAG_SIZE
+	w.max_ammo = CANE_MAG_SIZE
+	w.reserve = CANE_MAG_SIZE * (CANE_MAGS - 1)
+	w.hold_scale = 0.095 # ~45 cm long
+	w.hold_position = Vector3(0.27, -0.22, -0.42)
+	# the point of the straight part you hold it by; the sharp model sits 3.34 to the side
+	w.hold_center = Vector3(-1.0, 0.0, 0.4)
+	w.sharp_center = w.hold_center + Vector3(3.342776, 0.0, 0.0)
+	# the straight part runs along the model's +Z. Held like a gun: hook down as the handle
+	w.hold_rotation_degrees = _aim(Vector3(-0.15, 0.2, -1.0), Vector3.LEFT)
+	w.sharp_rotation_degrees = _aim(Vector3(-0.2, 0.45, -1.0), Vector3.LEFT)
+	return w
+
+
+## Rotation (in degrees) that points a model's +Z along `direction`, with its +Y
+## towards `up`. For the cane, Vector3.LEFT as `up` makes the hook hang down.
+func _aim(direction: Vector3, up := Vector3.UP) -> Vector3:
+	return Basis.looking_at(direction, up, true).get_euler() * (180.0 / PI)
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("weapon_next"):
+	if not _enabled:
+		return
+	if event.is_action_pressed("weap_next"):
 		equip(_index + 1)
-	elif event.is_action_pressed("weapon_prev"):
+	elif event.is_action_pressed("weap_prev"):
 		equip(_index - 1)
 	elif event.is_action_pressed("attack"):
 		# the click that re-captures the mouse shouldn't start a charge
@@ -140,17 +214,32 @@ func _unhandled_input(event: InputEvent) -> void:
 			_try_start_shake()
 	elif event.is_action_released("attack"):
 		_release()
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed \
+				and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_backstab()
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
 			var slot: int = k.keycode - KEY_1
 			if slot >= 0 and slot < weapons.size():
 				equip(slot)
+			elif k.keycode == KEY_R:
+				_reload()
 
 
 func _process(delta: float) -> void:
 	if _model == null:
 		return
+
+	if _trigger:
+		# keep holding through a reload and it carries on firing afterwards
+		if (_state != State.IDLE and _state != State.RELOADING) \
+				or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+				or not Input.is_action_pressed("attack"):
+			_trigger = false
+		elif _state == State.IDLE:
+			_shoot(weapons[_index])
 
 	# snow (holder only) runs in every state, so it can settle after you let go
 	if _flakes:
@@ -197,15 +286,29 @@ func _update_pose(delta: float) -> void:
 
 
 func equip(i: int) -> void:
-	if _state == State.THROWING or weapons.is_empty():
+	if weapons.is_empty() or _state in [State.THROWING, State.BITING, State.STABBING, State.BACKSTABBING]:
 		return
 	var idx := wrapi(i, 0, weapons.size())
 	if idx == _index:
 		return
 	if _state == State.SHAKING:
 		_cancel_shake() # switching mid-charge cancels the throw
+	_state = State.IDLE # switching mid-reload cancels the reload
+	_trigger = false
 	_index = idx
 	_show_held()
+
+
+func current_weapon() -> WeaponData:
+	return weapons[_index] if _index >= 0 else null
+
+
+## Off while the player is dead: ignores input and drops a charge in progress.
+func set_enabled(on: bool) -> void:
+	_enabled = on
+	_trigger = false
+	if not on and _state == State.SHAKING:
+		_cancel_shake()
 
 
 func add_ammo(index: int, amount := 1) -> void:
@@ -231,12 +334,8 @@ func _clear_held() -> void:
 ## Builds the globe in the hand. Everyone gets the model; only the holder gets snow.
 func _build_held(w: WeaponData) -> void:
 	var pivot := Node3D.new()
-	pivot.rotation_degrees = w.hold_rotation_degrees
-	_model = w.model.instantiate() as Node3D
-	_model.scale = Vector3.ONE * w.hold_scale
-	_model_rest = -w.hold_center * w.hold_scale # recentre the model on the hand
-	_model.position = _model_rest
-	pivot.add_child(_model)
+	pivot.rotation_degrees = _hold_rotation(w)
+	_add_model(pivot, w)
 	_charged = false
 	_raise = 0.0
 	_shake_t = 0.0
@@ -249,9 +348,26 @@ func _build_held(w: WeaponData) -> void:
 
 	# raise it into view
 	pivot.position = w.hold_position + Vector3(0.0, -0.5, 0.0)
-	pivot.create_tween().tween_property(pivot, "position", w.hold_position, 0.25) \
+	_pose_tween = pivot.create_tween()
+	_pose_tween.tween_property(pivot, "position", w.hold_position, 0.25) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_held = pivot
+
+
+func _hold_rotation(w: WeaponData) -> Vector3:
+	return w.sharp_rotation_degrees if w.sharpened else w.hold_rotation_degrees
+
+
+## Puts the weapon's current model in the pivot, replacing the one that was there.
+func _add_model(pivot: Node3D, w: WeaponData) -> void:
+	if _model and _model.get_parent() == pivot:
+		_model.queue_free()
+		_model.hide()
+	_model = (w.sharp_model if w.sharpened else w.model).instantiate() as Node3D
+	_model.scale = Vector3.ONE * w.hold_scale
+	_model_rest = -(w.sharp_center if w.sharpened else w.hold_center) * w.hold_scale # recentre on the hand
+	_model.position = _model_rest
+	pivot.add_child(_model)
 
 
 ## Local player only: show whatever is currently equipped, then tell the others.
@@ -380,6 +496,19 @@ func _try_start_shake() -> void:
 	if _state != State.IDLE or _index < 0:
 		return
 	var w := weapons[_index]
+	if w.is_melee:
+		if _held == null:
+			return
+		if w.shard_model and not w.sharpened and w.ammo > 0:
+			_trigger = true
+			_shoot(w)
+		elif w.shard_model and not w.sharpened and w.reserve > 0:
+			_reload() # an earlier reload was cancelled
+		elif w.sharp_model and not w.sharpened:
+			_bite(w)
+		else:
+			_stab(w)
+		return
 	if not w.is_grenade:
 		other_weapon_fired.emit(w)
 		return
@@ -453,6 +582,7 @@ func _rpc_spawn_grenade(index: int, from: Vector3, dir: Vector3, extra_velocity:
 	var w := weapons[index]
 	var g := Grenade.create(w.grenade_kind, w.model)
 	g.model_scale = w.hold_scale # same size as the one in the hand
+	g.damage = w.damage
 	get_tree().current_scene.add_child(g)
 	g.throw(from, dir, w.throw_speed, _thrower)
 	g.linear_velocity += extra_velocity
@@ -468,17 +598,397 @@ func _switch_to_available() -> void:
 	_show_held() # nothing left to hold: empty hands
 
 
+# ---------------------------------------------------------------- candy cane
+
+## Fires one shard, unless the last one was too recent. An empty magazine starts a
+## reload, and the very last shard starts the bite.
+func _shoot(w: WeaponData) -> void:
+	var now := Time.get_ticks_msec()
+	if now < _next_shot:
+		return
+	_next_shot = now + w.fire_interval * 1000.0
+
+	# where the end of the cane is, so the shard can be seen coming out of it
+	var rest := Transform3D(Basis.from_euler(_hold_rotation(w) * (PI / 180.0)), w.hold_position)
+	var muzzle := global_transform * (rest * Vector3(0.0, 0.0, CANE_LENGTH * w.hold_scale))
+	_rpc_spawn_shard.rpc(_index, _camera.global_position, muzzle, -_camera.global_basis.z)
+	w.ammo -= 1
+	ammo_changed.emit(w)
+	if w.ammo <= 0 and w.reserve > 0:
+		_reload()
+	elif w.ammo <= 0 and w.sharp_model:
+		_trigger = false
+		_state = State.BITING # no switching away before the bite
+		await get_tree().create_timer(0.25).timeout
+		_bite(w)
+
+
+func _reload() -> void:
+	var w := current_weapon()
+	if w == null or _state != State.IDLE or _held == null:
+		return
+	if w.shard_model == null or w.sharpened or w.reserve <= 0 or w.ammo >= w.max_ammo:
+		return
+	_state = State.RELOADING
+	_sync(false)
+	# switching weapons frees the held model, which also stops this from finishing
+	_reload_anim(_held, w).finished.connect(_finish_reload.bind(w))
+
+
+func _finish_reload(w: WeaponData) -> void:
+	var amount := mini(w.max_ammo - w.ammo, w.reserve) # shards left in the magazine aren't lost
+	w.ammo += amount
+	w.reserve -= amount
+	_state = State.IDLE
+	_sync(false)
+	ammo_changed.emit(w)
+
+
+## Twirls the cane around its hook. Used by the holder and by everyone watching.
+func _reload_anim(pivot: Node3D, w: WeaponData) -> Tween:
+	var rest_rot := Quaternion.from_euler(_hold_rotation(w) * (PI / 180.0))
+	var spin := func(angle: float) -> void:
+		pivot.quaternion = Quaternion(Vector3.RIGHT, angle) * rest_rot
+	if _pose_tween:
+		_pose_tween.kill()
+	_pose_tween = pivot.create_tween()
+	var t := _pose_tween
+	t.tween_property(pivot, "position", w.hold_position + Vector3(0.02, 0.02, -0.08), w.reload_time * 0.2) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.tween_method(spin, 0.0, TAU * 2.0, w.reload_time * 0.6) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t.tween_property(pivot, "position", w.hold_position, w.reload_time * 0.2) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	return t
+
+
+## Runs on every peer. Only the shooter's copy deals damage.
+@rpc("authority", "call_local", "reliable")
+func _rpc_spawn_shard(index: int, eye: Vector3, muzzle: Vector3, dir: Vector3) -> void:
+	var w := weapons[index]
+	var shard := CaneShard.new()
+	get_tree().current_scene.add_child(shard)
+	shard.fire(w.shard_model, eye, muzzle, dir * w.shard_speed, _thrower)
+	if _is_local:
+		shard.hit.connect(_on_shard_hit.bind(w))
+	if _held:
+		_recoil(_held, w)
+
+
+func _on_shard_hit(body: Node, shape: int, w: WeaponData) -> void:
+	if body.has_method("take_damage"):
+		var headshot := _is_head(body, shape)
+		_rpc_hit.rpc(body.get_path(), w.shard_head_damage if headshot else w.shard_damage)
+		hit_landed.emit(headshot)
+
+
+func _is_head(body: Node, shape: int) -> bool:
+	if body is CollisionObject3D:
+		var collision := body as CollisionObject3D
+		var shape_node := collision.shape_owner_get_owner(collision.shape_find_owner(shape)) as Node
+		return shape_node != null and shape_node.name.begins_with("Head")
+	return false
+
+
+func _stab_damage(w: WeaponData, hit: Dictionary) -> float:
+	return w.head_damage if _is_head(hit.collider, hit.shape) else w.damage
+
+
+func _recoil(pivot: Node3D, w: WeaponData) -> void:
+	if _pose_tween:
+		_pose_tween.kill()
+	var rest_rot := Quaternion.from_euler(_hold_rotation(w) * (PI / 180.0))
+	pivot.position = w.hold_position + Vector3(0.0, 0.01, 0.05)
+	pivot.quaternion = Quaternion(Vector3.RIGHT, deg_to_rad(5.0)) * rest_rot
+	_pose_tween = pivot.create_tween().set_parallel(true)
+	_pose_tween.tween_property(pivot, "position", w.hold_position, w.fire_interval * 0.8)
+	_pose_tween.tween_property(pivot, "quaternion", rest_rot, w.fire_interval * 0.8)
+
+
+func _bite(w: WeaponData) -> void:
+	_state = State.BITING
+	_sync(false)
+	await _bite_anim(_held, w).finished
+	_state = State.IDLE
+	_sync(false)
+
+
+## Cane to the beak, CHOMP (this is where it turns sharp), yank it away, munch,
+## then point it forward. Used by the holder and by everyone watching.
+func _bite_anim(pivot: Node3D, w: WeaponData) -> Tween:
+	# the tip goes in the beak, the hand stays out to the right
+	var to_mouth := Vector3(-0.78, 0.12, 0.5).normalized()
+	var length := CANE_LENGTH * w.hold_scale
+	var at_mouth := MOUTH - to_mouth * length
+	var bite_rot := Quaternion.from_euler(_aim(to_mouth) * (PI / 180.0))
+	var sharp_rot := Quaternion.from_euler(w.sharp_rotation_degrees * (PI / 180.0))
+
+	_nod_head()
+	if _pose_tween:
+		_pose_tween.kill()
+	_pose_tween = pivot.create_tween()
+	var t := _pose_tween
+	# bring it up, hesitate just outside the beak...
+	t.tween_property(pivot, "position", at_mouth - to_mouth * 0.05, 0.35) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	t.parallel().tween_property(pivot, "quaternion", bite_rot, 0.35) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	# ...in it goes
+	t.tween_property(pivot, "position", at_mouth + to_mouth * 0.06, 0.1) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.tween_callback(func() -> void:
+		w.sharpened = true
+		_add_model(pivot, w)
+		_crumbs(24)
+		if _is_local:
+			weapon_changed.emit(w))
+	# snap: yanked away, showing off the new point while the duck chews
+	t.tween_property(pivot, "position", at_mouth + Vector3(0.0, 0.03, -0.12), 0.14) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_interval(0.12)
+	t.tween_callback(_crumbs.bind(8))
+	t.tween_interval(0.16)
+	t.tween_callback(_crumbs.bind(8))
+	t.tween_interval(0.1)
+	t.tween_property(pivot, "position", w.hold_position, 0.3) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	t.parallel().tween_property(pivot, "quaternion", sharp_rot, 0.3) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	return t
+
+
+## The duck's head dips onto the cane and chews. The holder feels it in the camera,
+## everyone else sees the neck move.
+func _nod_head() -> void:
+	if _nod == null and _thrower:
+		for skeleton in _thrower.find_children("*", "Skeleton3D", true, false):
+			_nod = HeadNod.new()
+			skeleton.add_child(_nod)
+			break
+	var t := create_tween()
+	var last := 0.0
+	# [head angle in degrees, seconds to get there]
+	for step in [[-8.0, 0.3], [20.0, 0.15], [4.0, 0.14], [10.0, 0.08], [3.0, 0.08], [10.0, 0.08], [3.0, 0.08], [0.0, 0.2]]:
+		t.tween_method(_set_nod, deg_to_rad(last), deg_to_rad(step[0]), step[1]).set_trans(Tween.TRANS_SINE)
+		last = step[0]
+
+
+func _set_nod(angle: float) -> void:
+	if _nod:
+		_nod.angle = angle
+	if _is_local and _camera:
+		_camera.rotation.x = -angle * 0.2 # gentle, so it doesn't make anyone seasick
+
+
+## Red and white bits falling out of the beak.
+func _crumbs(amount: int) -> void:
+	var p := FxUtil.candy_crumbs(amount)
+	p.direction = Vector3(0.0, 0.8, -1.0)
+	p.position = MOUTH + Vector3(0.0, 0.0, -0.06)
+	add_child(p)
+	p.emitting = true
+
+
+func _stab(w: WeaponData) -> void:
+	_state = State.STABBING
+	_sync(false)
+	var t := _stab_anim(_held, w)
+	t.tween_interval(w.cooldown)
+	get_tree().create_timer(0.14).timeout.connect(_stab_hit.bind(w)) # when the point is furthest out
+	await t.finished
+	_state = State.IDLE
+	_sync(false)
+
+
+## Pull back, thrust at the crosshair, back to the hand.
+func _stab_anim(pivot: Node3D, w: WeaponData) -> Tween:
+	var rest_rot := Quaternion.from_euler(_hold_rotation(w) * (PI / 180.0))
+	var out_rot := Quaternion.from_euler(_aim(Vector3(-0.2, 0.2, -1.0), Vector3.LEFT) * (PI / 180.0))
+	if _pose_tween:
+		_pose_tween.kill()
+	_pose_tween = pivot.create_tween()
+	var t := _pose_tween
+	t.tween_property(pivot, "position", w.hold_position + Vector3(0.02, 0.02, 0.1), 0.08) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(pivot, "quaternion", out_rot, 0.08)
+	t.tween_property(pivot, "position", w.hold_position + Vector3(-0.1, 0.05, -0.25), 0.06) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.tween_property(pivot, "position", w.hold_position, 0.2) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t.parallel().tween_property(pivot, "quaternion", rest_rot, 0.2)
+	return t
+
+
+func _stab_hit(w: WeaponData) -> void:
+	var hit := _stab_target(w.reach)
+	if not hit.is_empty():
+		_rpc_hit.rpc(hit.collider.get_path(), _stab_damage(w, hit))
+		hit_landed.emit(_is_head(hit.collider, hit.shape))
+
+
+## Right click with the sharp cane: slower than a stab, but deadly from behind.
+func _backstab() -> void:
+	var w := current_weapon()
+	if w == null or _state != State.IDLE or _held == null or not w.is_melee:
+		return
+	if w.sharp_model and not w.sharpened:
+		return
+	_state = State.BACKSTABBING
+	_sync(false)
+	var t := _backstab_anim(_held, w)
+	t.tween_interval(w.cooldown)
+	await t.finished
+	_state = State.IDLE
+	_sync(false)
+
+
+## Flip into a reverse grip, raise it high, plunge down, twist, back to the hand.
+## Used by the holder and by everyone watching.
+func _backstab_anim(pivot: Node3D, w: WeaponData) -> Tween:
+	var rest_rot := Quaternion.from_euler(_hold_rotation(w) * (PI / 180.0))
+	var raised_rot := Quaternion.from_euler(_aim(Vector3(-0.35, -0.35, -1.0), Vector3.RIGHT) * (PI / 180.0))
+	var down_rot := Quaternion.from_euler(_aim(Vector3(-0.2, -0.6, -1.0), Vector3.RIGHT) * (PI / 180.0))
+	if _pose_tween:
+		_pose_tween.kill()
+	_pose_tween = pivot.create_tween()
+	var t := _pose_tween
+	t.tween_property(pivot, "position", Vector3(0.24, 0.16, -0.4), 0.24) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(pivot, "quaternion", raised_rot, 0.24) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_method(_tilt_camera, 0.0, 2.0, 0.24)
+	t.tween_interval(0.06)
+	t.tween_property(pivot, "position", Vector3(0.1, 0.02, -0.62), 0.08) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.parallel().tween_property(pivot, "quaternion", down_rot, 0.08)
+	t.parallel().tween_method(_tilt_camera, 2.0, -3.0, 0.08)
+	if _is_local:
+		t.tween_callback(_backstab_hit.bind(w))
+	# twist it
+	t.tween_method(func(angle: float) -> void:
+		pivot.quaternion = down_rot * Quaternion(Vector3.BACK, angle), 0.0, deg_to_rad(70.0), 0.16) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_property(pivot, "position", w.hold_position, 0.3) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	t.parallel().tween_property(pivot, "quaternion", rest_rot, 0.3) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	t.parallel().tween_method(_tilt_camera, -3.0, 0.0, 0.3)
+	return t
+
+
+## Degrees, positive = up. Only the holder's view moves.
+func _tilt_camera(degrees: float) -> void:
+	if _is_local and _camera:
+		_camera.rotation.x = deg_to_rad(degrees)
+
+
+func _backstab_hit(w: WeaponData) -> void:
+	var hit := _stab_target(w.reach)
+	if hit.is_empty():
+		return
+	if _is_behind(hit.collider):
+		_rpc_backstab_hit.rpc(hit.collider.get_path(), w.backstab_damage)
+	else:
+		_rpc_hit.rpc(hit.collider.get_path(), _stab_damage(w, hit))
+	hit_landed.emit(_is_head(hit.collider, hit.shape))
+
+
+## Are we behind the target, judging by which way it's facing? Looking up or down
+## makes no difference.
+func _is_behind(target: Node3D) -> bool:
+	var facing := -target.global_basis.z
+	var towards: Vector3 = target.global_position - (_thrower as Node3D).global_position
+	facing.y = 0.0
+	towards.y = 0.0
+	return facing.normalized().dot(towards.normalized()) > cos(deg_to_rad(BACKSTAB_ANGLE))
+
+
+## Holder only: what a stab hits, as {collider, shape}, or {} for nothing that can
+## be hurt. Exactly what's under the crosshair counts first. If that misses, a small
+## ball is swept forward, so your aim can be a bit off. Walls stop both.
+func _stab_target(reach: float) -> Dictionary:
+	if not _enabled or not is_inside_tree():
+		return {} # died mid-stab
+	var eye := _camera.global_position
+	var motion := -_camera.global_basis.z * reach
+	var exclude: Array[RID] = []
+	if _thrower is CollisionObject3D:
+		exclude.append((_thrower as CollisionObject3D).get_rid())
+	var space := get_world_3d().direct_space_state
+
+	var ray := PhysicsRayQueryParameters3D.create(eye, eye + motion, 1 | 2) # world + players
+	ray.exclude = exclude
+	ray.hit_from_inside = true # eye pressed right into someone
+	var aimed := space.intersect_ray(ray)
+	if not aimed.is_empty() and aimed.collider.has_method("take_damage"):
+		return aimed
+
+	var ball := SphereShape3D.new()
+	ball.radius = 0.15
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = ball
+	query.transform.origin = eye
+	query.motion = motion
+	query.collision_mask = 1 | 2
+	query.exclude = exclude
+	var touched := _touching(query)
+	if not touched.is_empty():
+		return touched # already right up against them: the sweep below ignores those
+	var travel := space.cast_motion(query) # [safe, unsafe] fractions
+	if travel.is_empty() or travel[1] >= 1.0:
+		return {}
+	query.transform.origin += query.motion * travel[1]
+	query.margin = 0.02
+	return _touching(query)
+
+
+## A near miss only counts as a head hit if the body isn't touched as well.
+func _touching(query: PhysicsShapeQueryParameters3D) -> Dictionary:
+	var found := {}
+	for hit in get_world_3d().direct_space_state.intersect_shape(query):
+		if hit.collider.has_method("take_damage"):
+			if not _is_head(hit.collider, hit.shape):
+				return hit
+			found = hit
+	return found
+
+
+## Like _rpc_hit, plus a burst of crumbs.
+@rpc("authority", "call_local", "reliable")
+func _rpc_backstab_hit(target: NodePath, damage: float) -> void:
+	var body := get_node_or_null(target) as Node3D
+	if body == null:
+		return
+	var crumbs := FxUtil.candy_crumbs(30)
+	crumbs.direction = Vector3.UP
+	get_tree().current_scene.add_child(crumbs)
+	crumbs.global_position = body.global_position + Vector3.UP * 0.35
+	crumbs.emitting = true
+	body.take_damage(damage) # only the target's owner applies it
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_hit(target: NodePath, damage: float) -> void:
+	var body := get_node_or_null(target)
+	if body and body.has_method("take_damage"):
+		body.take_damage(damage) # only the target's owner applies it
+
+
 # ---------------------------------------------------------------- telling other players
 
 ## Owner -> everyone else: what I'm holding and what I'm doing with it.
 func _sync(rebuild: bool) -> void:
 	if not _is_local or not is_inside_tree() or multiplayer.get_peers().is_empty():
 		return
-	_rpc_sync.rpc(_index, int(_state), _held != null, rebuild)
+	_rpc_sync.rpc(_index, int(_state), _held != null, rebuild, _is_sharp())
+
+
+func _is_sharp() -> bool:
+	return _index >= 0 and weapons[_index].sharpened
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_sync(index: int, state: int, holding: bool, rebuild: bool) -> void:
+func _rpc_sync(index: int, state: int, holding: bool, rebuild: bool, sharp: bool) -> void:
 	if _is_local:
 		return
 	var prev := _state
@@ -488,6 +998,7 @@ func _rpc_sync(index: int, state: int, holding: bool, rebuild: bool) -> void:
 	if rebuild or holding != (_held != null):
 		_clear_held()
 		if holding and index >= 0 and index < weapons.size():
+			weapons[index].sharpened = sharp
 			_build_held(weapons[index])
 
 	if _state == State.SHAKING and prev != State.SHAKING:
@@ -498,6 +1009,14 @@ func _rpc_sync(index: int, state: int, holding: bool, rebuild: bool) -> void:
 		_throw_anim(pivot).finished.connect(func() -> void:
 			if is_instance_valid(pivot):
 				pivot.visible = false)
+	elif _state == State.BITING and prev != State.BITING and _held:
+		_bite_anim(_held, weapons[_index])
+	elif _state == State.STABBING and prev != State.STABBING and _held:
+		_stab_anim(_held, weapons[_index])
+	elif _state == State.BACKSTABBING and prev != State.BACKSTABBING and _held:
+		_backstab_anim(_held, weapons[_index])
+	elif _state == State.RELOADING and prev != State.RELOADING and _held:
+		_reload_anim(_held, weapons[_index])
 	elif _state == State.IDLE:
 		_charged = false
 
@@ -506,4 +1025,4 @@ func _rpc_sync(index: int, state: int, holding: bool, rebuild: bool) -> void:
 func _on_peer_connected(id: int) -> void:
 	await get_tree().create_timer(1.0).timeout # give them time to spawn our player
 	if is_inside_tree():
-		_rpc_sync.rpc_id(id, _index, int(_state), _held != null, true)
+		_rpc_sync.rpc_id(id, _index, int(_state), _held != null, true, _is_sharp())

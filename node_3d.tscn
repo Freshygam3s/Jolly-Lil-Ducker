@@ -3,6 +3,7 @@
 [ext_resource type="PackedScene" uid="uid://btsycfodcowml" path="res://Player.tscn" id="1_a202f"]
 [ext_resource type="Material" uid="uid://bx44rv3iomjpj" path="res://Assets/Textures/Snow/Snow014_1K-PNG/Snow014_1K-PNG.tres" id="1_noarx"]
 [ext_resource type="PackedScene" uid="uid://d3skx235yf6ry" path="res://house_yellow.tscn" id="3_a0tk4"]
+[ext_resource type="PackedScene" path="res://test_dummy.tscn" id="4_dummy"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_g8jwp"]
 size = Vector3(100, 0.1, 100)
@@ -54,3 +55,12 @@ transform = Transform3D(0.70710677, -0.49999997, 0.49999997, 0, 0.70710677, 0.70
 
 [node name="House_yellow" parent="." unique_id=468032757 instance=ExtResource("3_a0tk4")]
 transform = Transform3D(0.4, 0, 0, 0, 0.4, 0, 0, 0, 0.4, -29.952269, 2.0246563, 37.346306)
+
+[node name="TestDummy1" parent="." unique_id=209023283 instance=ExtResource("4_dummy")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0.3, 0.05, -3.5)
+
+[node name="TestDummy2" parent="." unique_id=1596242709 instance=ExtResource("4_dummy")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 1.8, 0.05, -7.5)
+
+[node name="TestDummy3" parent="." unique_id=170755258 instance=ExtResource("4_dummy")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 3.6, 0.05, -14.5)

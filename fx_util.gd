@@ -58,3 +58,38 @@ static func alpha_ramp(color: Color, offsets: PackedFloat32Array, alphas: Packed
 	var t := GradientTexture1D.new()
 	t.gradient = g
 	return t
+
+
+## One burst of red and white candy bits. Add it to the tree, set its position and
+## direction, then set emitting = true. Removes itself when it's done.
+static func candy_crumbs(amount: int) -> CPUParticles3D:
+	var colors := Gradient.new()
+	colors.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	colors.offsets = PackedFloat32Array([0.0, 0.5])
+	colors.colors = PackedColorArray([Color(0.85, 0.05, 0.08), Color.WHITE])
+
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	var bit := BoxMesh.new()
+	bit.size = Vector3(0.009, 0.006, 0.007)
+	bit.material = mat
+
+	var p := CPUParticles3D.new()
+	p.mesh = bit
+	p.amount = amount
+	p.lifetime = 0.8
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.local_coords = false
+	p.spread = 50.0
+	p.initial_velocity_min = 0.4
+	p.initial_velocity_max = 1.1
+	p.gravity = Vector3(0.0, -5.0, 0.0)
+	p.angular_velocity_min = -400.0
+	p.angular_velocity_max = 400.0
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.6
+	p.color_initial_ramp = colors
+	p.emitting = false
+	p.finished.connect(p.queue_free)
+	return p

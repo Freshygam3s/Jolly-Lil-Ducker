@@ -20,6 +20,8 @@ const GLOBE_CENTER := Vector3(0.0, 0.745, -0.994)
 @export var model: PackedScene
 ## The globe is ~2 units wide in the model; 0.12 makes a ~24 cm grenade.
 @export var model_scale := 0.12
+## Damage per second of the ice it leaves behind (the snow cloud does none).
+@export var damage := 12.0
 
 @export_group("Snow cloud fuse")
 ## Never pops sooner than this after first touching something.
@@ -144,6 +146,7 @@ func _explode() -> void:
 	var fx: Node3D
 	if kind == Kind.ICE_MOLOTOV:
 		fx = IceField.new()
+		fx.damage_per_second = damage
 	else:
 		fx = SnowCloud.new()
 	get_tree().current_scene.add_child(fx)

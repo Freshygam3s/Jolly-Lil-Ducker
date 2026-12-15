@@ -1,4 +1,7 @@
+class_name Player
 extends CharacterBody3D
+
+const HUD_SCENE := preload("res://hud.tscn")
 
 @export_group("Movement")
 @export var move_speed := 4.0
@@ -12,6 +15,12 @@ extends CharacterBody3D
 @export var min_pitch_deg := -89.0
 @export var max_pitch_deg := 89.0
 
+@export_group("Health")
+## Seconds between dying and coming back.
+@export var respawn_delay := 3.0
+## Falling below this height kills you (the map has edges).
+@export var kill_height := -20.0
+
 @export_group("Animations")
 @export var anim_player: AnimationPlayer
 @export var idle_anim := &""
@@ -20,11 +29,19 @@ extends CharacterBody3D
 
 # Add this property to your MultiplayerSynchronizer so other players see your animations
 @export var synced_anim: StringName = &""
+# Sync this one too, so a dead player disappears for everybody
+@export var dead := false:
+	set(value):
+		dead = value
+		if is_node_ready():
+			_apply_dead()
 
 @onready var head: Node3D = $Head
 @onready var camera: Camera3D = $Head/Camera3D
+@onready var weapons: WeaponManager = $Head/Camera3D/Hand
+@onready var health: Health = $Health
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
-var health := 100.0
+var _spawn: Transform3D
 var _slow := 1.0
 var _slow_until := 0.0
 
@@ -54,11 +71,18 @@ func _ready() -> void:
 			camera.current = true
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		_hide_local_mesh_keep_shadow()
+
+		_spawn = global_transform
+		health.died.connect(_on_died)
+		var hud: Hud = HUD_SCENE.instantiate()
+		add_child(hud)
+		hud.setup(self)
 	else:
 		# Remote player: leave mesh visible, disable their camera & input on our client
 		if camera:
 			camera.current = false
 		set_process_unhandled_input(false)
+	_apply_dead()
 
 func _hide_local_mesh_keep_shadow() -> void:
 	for node in find_children("*", "MeshInstance3D", true, false):
@@ -85,7 +109,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
-	if is_multiplayer_authority():
+	if is_multiplayer_authority() and not dead:
 		if not is_on_floor():
 			velocity.y -= _gravity * delta
 
@@ -107,7 +131,7 @@ func _physics_process(delta: float) -> void:
 		var input_dir := Vector2(clampf(input_x, -1.0, 1.0), clampf(input_z, -1.0, 1.0))
 		var wish_dir := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 		var speed := move_speed
-		if Time.get_ticks_msec() < _slow_until:
+		if is_slowed():
 			speed *= _slow
 
 		if is_on_floor() and not jumped:
@@ -129,6 +153,9 @@ func _physics_process(delta: float) -> void:
 
 		move_and_slide()
 		_pick_animation(wish_dir)
+
+		if global_position.y < kill_height:
+			take_damage(health.current)
 
 	_apply_animation()
 
@@ -154,12 +181,44 @@ func _find_clip(clips: PackedStringArray, keywords: Array[String]) -> StringName
 
 # Called by IceField on every peer, so only the owner of this player applies it.
 func apply_ice(damage: float, slow: float, seconds: float) -> void:
-	if not is_multiplayer_authority():
+	if not is_multiplayer_authority() or dead:
 		return
-	health -= damage
 	_slow = slow
 	_slow_until = Time.get_ticks_msec() + seconds * 1000.0
-	
+	take_damage(damage)
+
+# Like apply_ice: call it on every peer, only the owner of this player applies it.
+func take_damage(amount: float) -> void:
+	if is_multiplayer_authority():
+		health.take_damage(amount)
+
+func is_slowed() -> bool:
+	return Time.get_ticks_msec() < _slow_until
+
+func _on_died() -> void:
+	dead = true
+	weapons.set_enabled(false)
+	velocity = Vector3.ZERO
+	_slow_until = 0.0
+	await get_tree().create_timer(respawn_delay).timeout
+	if is_inside_tree():
+		_respawn()
+
+func _respawn() -> void:
+	global_transform = _spawn
+	head.rotation.x = 0.0
+	reset_physics_interpolation()
+	dead = false
+	weapons.set_enabled(true)
+	health.revive()
+
+# Runs on every peer: a dead player is invisible and can't be bumped into
+func _apply_dead() -> void:
+	$Visuals.visible = not dead
+	weapons.visible = not dead
+	for shape in find_children("*", "CollisionShape3D", false):
+		shape.set_deferred("disabled", dead)
+
 var _fog: ColorRect
 func enter_snow_cloud() -> void:
 	if _fog:

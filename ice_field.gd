@@ -187,6 +187,7 @@ func _build_light() -> void:
 
 func _build_damage_area() -> void:
 	_area = Area3D.new()
+	_area.collision_mask = 1 | 2 # world + players (Player.tscn is on layer 2)
 	var cs := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
 	cyl.radius = radius
