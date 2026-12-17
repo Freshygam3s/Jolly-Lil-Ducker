@@ -249,18 +249,22 @@ func free_spawn_point(who: Player = null) -> Transform3D:
 	return points[randi() % mini(3, points.size())].global_transform
 
 
-## The addresses of this computer that others could use: home networks and VPNs.
+## The addresses of this computer that others could use: first the local network, then
+## VPNs like Tailscale, which only work if the others are in the same VPN.
 func _local_addresses() -> PackedStringArray:
 	var found := PackedStringArray()
+	var vpn := PackedStringArray()
 	for address in IP.get_local_addresses():
 		var parts := address.split(".")
 		if parts.size() != 4:
 			continue
 		var second := parts[1].to_int()
 		if address.begins_with("192.168.") or parts[0] == "10" \
-				or (parts[0] == "172" and second >= 16 and second <= 31) \
-				or (parts[0] == "100" and second >= 64 and second <= 127):
+				or (parts[0] == "172" and second >= 16 and second <= 31):
 			found.append(address)
+		elif parts[0] == "100" and second >= 64 and second <= 127:
+			vpn.append(address + "  (VPN only)")
+	found.append_array(vpn)
 	if found.is_empty():
 		found.append("(no network found)")
 	return found
