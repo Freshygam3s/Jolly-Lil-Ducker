@@ -25,6 +25,9 @@ signal hit(headshot: bool)
 ## Seconds they stay stuck in the ground.
 @export var stick_time := 1.2
 
+## Who shot the globe, and gets the kills.
+var attacker: Node
+
 const MAX_DROP := 300.0
 
 var _rng := RandomNumberGenerator.new()
@@ -149,7 +152,8 @@ func _hit_somebody(tip: Vector3) -> bool:
 	if target == null:
 		return false
 	# this runs on every peer, only the target's owner applies it
-	target.take_damage(head_damage if headshot else damage)
+	var by: Node = attacker if is_instance_valid(attacker) else null # may have left the game
+	target.take_damage(head_damage if headshot else damage, by)
 	hit.emit(headshot)
 	return true
 

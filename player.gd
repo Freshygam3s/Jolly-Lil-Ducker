@@ -1,6 +1,8 @@
 class_name Player
 extends CharacterBody3D
 
+signal money_changed(amount: int)
+
 const HUD_SCENE := preload("res://hud.tscn")
 
 @export_group("Movement")
@@ -20,6 +22,13 @@ const HUD_SCENE := preload("res://hud.tscn")
 @export var respawn_delay := 3.0
 ## Falling below this height kills you (the map has edges).
 @export var kill_height := -20.0
+
+@export_group("Money")
+## Only you know how much you have, it isn't sent to the other players.
+@export var start_money := 800
+@export var max_money := 16000
+## What you get for killing somebody.
+@export var kill_reward := 300
 
 @export_group("Animations")
 @export var anim_player: AnimationPlayer
@@ -41,9 +50,14 @@ const HUD_SCENE := preload("res://hud.tscn")
 @onready var weapons: WeaponManager = $Head/Camera3D/Hand
 @onready var health: Health = $Health
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var money := 0:
+	set(value):
+		money = clampi(value, 0, max_money)
+		money_changed.emit(money)
 var _spawn: Transform3D
 var _slow := 1.0
 var _slow_until := 0.0
+var _last_attacker: Node # who the latest damage came from, null for falling off the map
 
 func _enter_tree() -> void:
 	# Standard MultiplayerSpawner convention: node name equals peer ID
@@ -74,6 +88,7 @@ func _ready() -> void:
 
 		_spawn = global_transform
 		health.died.connect(_on_died)
+		money = start_money
 		var hud: Hud = HUD_SCENE.instantiate()
 		add_child(hud)
 		hud.setup(self)
@@ -180,16 +195,17 @@ func _find_clip(clips: PackedStringArray, keywords: Array[String]) -> StringName
 	return StringName(clips[0]) if clips.size() > 0 else &""
 
 # Called by IceField on every peer, so only the owner of this player applies it.
-func apply_ice(damage: float, slow: float, seconds: float) -> void:
+func apply_ice(damage: float, slow: float, seconds: float, attacker: Node = null) -> void:
 	if not is_multiplayer_authority() or dead:
 		return
 	_slow = slow
 	_slow_until = Time.get_ticks_msec() + seconds * 1000.0
-	take_damage(damage)
+	take_damage(damage, attacker)
 
 # Like apply_ice: call it on every peer, only the owner of this player applies it.
-func take_damage(amount: float) -> void:
+func take_damage(amount: float, attacker: Node = null) -> void:
 	if is_multiplayer_authority():
+		_last_attacker = attacker
 		health.take_damage(amount)
 
 func is_slowed() -> bool:
@@ -200,9 +216,18 @@ func _on_died() -> void:
 	weapons.set_enabled(false)
 	velocity = Vector3.ZERO
 	_slow_until = 0.0
+	if _last_attacker is Player and _last_attacker != self:
+		_last_attacker.rpc_got_kill.rpc_id(_last_attacker.get_multiplayer_authority())
 	await get_tree().create_timer(respawn_delay).timeout
 	if is_inside_tree():
 		_respawn()
+
+# The victim's game sends this to the killer's game only.
+@rpc("any_peer", "call_local", "reliable")
+func rpc_got_kill() -> void:
+	if is_multiplayer_authority():
+		money += kill_reward
+		weapons.count_kill()
 
 func _respawn() -> void:
 	global_transform = _spawn

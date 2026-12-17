@@ -14,6 +14,18 @@ extends Resource
 ## Seconds after a throw before you can do anything else (and the next one appears).
 @export var cooldown := 0.8
 
+@export_group("Getting it")
+## What it costs in the buy menu (buy_menu.gd). 0 = not for sale.
+@export var price := 0
+## One of the things you can randomly get for kills, see count_kill() in weapon_manager.gd.
+@export var random_reward := false
+## Shown in the middle of the buy menu. Keep the lines short.
+@export_multiline var description := ""
+## Turns the model for its picture in the buy menu.
+@export var icon_rotation_degrees := Vector3.ZERO
+## Set when the game starts: the reserve a new one comes with.
+var full_reserve := 0
+
 ## Every weapon has its own numbers. For the built-in weapons they are set at the
 ## top of weapon_manager.gd, so change them there.
 @export_group("Damage")

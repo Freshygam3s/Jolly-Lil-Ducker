@@ -7,7 +7,9 @@ extends Node3D
 ##   attack       left mouse   HOLD = charge (shake, then lift + whirlpool), RELEASE = throw
 ##   weap_next    wheel up     next weapon  (cancels a charge, nothing is thrown)
 ##   weap_prev    wheel down   previous weapon
-##   keys 1-9 also select a weapon directly.
+##   keys 1-9 also select a slot directly. All snow globes share one slot, and they
+##   come out in the order you got them: look at the globe to see which one it is.
+##   B opens the buy menu (buy_menu.gd), which refills weapons through refill().
 ##   Combo: throw the ice molotov, shoot it out of the air with the candy cane, and
 ##   icicles rain down below it.
 ##   Candy cane: hold attack to shoot shards, R reloads (also automatic when the
@@ -24,6 +26,8 @@ extends Node3D
 
 signal weapon_changed(weapon: WeaponData)
 signal ammo_changed(weapon: WeaponData)
+## Got one for killing enough others.
+signal weapon_earned(weapon: WeaponData)
 ## One of our shards or stabs hit somebody (only on the attacker's machine).
 signal hit_landed(headshot: bool)
 ## For non-grenade weapons you add later: connect this and do your own thing.
@@ -90,6 +94,28 @@ const CANE_STAB_HEAD_DAMAGE := 52.5
 const CANE_BACKSTAB_DAMAGE := 150.0 # head or body
 # The snow cloud only hides people, so it does no damage.
 
+# ---- Prices in the buy menu. How money is earned is set in player.gd.
+const CANDY_CANE_PRICE := 1000 # a new, unbitten one with every magazine full
+
+# ---- The snow globes aren't for sale. You get a random one after this many kills
+# (also random, somewhere from MIN to MAX).
+const SNOWGLOBE_KILLS_MIN := 4
+const SNOWGLOBE_KILLS_MAX := 5
+const GLOBES_AT_START := 0
+const GLOBES_MAX := 5 # how many you can carry, both kinds together
+
+## Slower than the ice molotov, which uses throw_speed in weapon_data.gd.
+const SNOW_CLOUD_THROW_SPEED := 28.0
+
+## Kills since the last snow globe, and how many it takes to get the next one.
+var globe_kills := 0
+var globe_goal := randi_range(SNOWGLOBE_KILLS_MIN, SNOWGLOBE_KILLS_MAX)
+
+## What the number keys and the HUD use: every entry is a list of indexes in `weapons`.
+var slots: Array[Array] = []
+## The snow globes you're carrying (indexes in `weapons`), the next one to throw first.
+var globes: Array[int] = []
+
 var _enabled := true
 var _throw_count := 0
 var _globe_gone := false   # thrown it, but the next one isn't out yet
@@ -141,33 +167,60 @@ func _ready() -> void:
 
 	if weapons.is_empty():
 		if ice_globe:
-			weapons.append(_globe_weapon("Ice Molotov", ice_globe, Grenade.Kind.ICE_MOLOTOV))
+			weapons.append(_globe_weapon(ice_globe, Grenade.Kind.ICE_MOLOTOV))
 		if cloud_globe:
-			weapons.append(_globe_weapon("Snow Cloud", cloud_globe, Grenade.Kind.SNOW_CLOUD))
+			var cloud := _globe_weapon(cloud_globe, Grenade.Kind.SNOW_CLOUD)
+			cloud.throw_speed = SNOW_CLOUD_THROW_SPEED
+			cloud.description = "Thick snow\nto hide in"
+			weapons.append(cloud)
 		if candy_cane and candy_cane_sharp:
 			weapons.append(_cane_weapon())
 	else:
 		# resources from the editor are shared between all players: give each its own ammo
 		for i in weapons.size():
 			weapons[i] = weapons[i].duplicate() as WeaponData
+	for w in weapons:
+		w.full_reserve = w.reserve
+
+	var globe_slot := []
+	for i in weapons.size():
+		if not weapons[i].random_reward:
+			slots.append([i])
+		else:
+			if globe_slot.is_empty():
+				slots.append(globe_slot)
+			globe_slot.append(i)
 
 	if not _is_local:
 		# other players' hands don't read input; they just mirror what the owner sends
 		set_process_unhandled_input(false)
 		return
 	multiplayer.peer_connected.connect(_on_peer_connected)
-	equip(0)
+	for i in weapons.size():
+		if weapons[i].random_reward:
+			for _n in weapons[i].ammo:
+				globes.append(i)
+	for _n in GLOBES_AT_START:
+		_add_random_globe()
+	for slot in slots.size():
+		if _next_in_slot(slot) >= 0:
+			_equip_slot(slot)
+			break
 
 
-func _globe_weapon(title: String, scene: PackedScene, kind: Grenade.Kind) -> WeaponData:
+func _globe_weapon(scene: PackedScene, kind: Grenade.Kind) -> WeaponData:
 	var w := WeaponData.new()
-	w.display_name = title
+	w.display_name = "Snowglobe" # both the same on purpose: players have to learn which is which
 	w.model = scene
 	w.is_grenade = true
 	w.grenade_kind = kind
+	w.ammo = 0
+	w.random_reward = true
 	if kind == Grenade.Kind.ICE_MOLOTOV:
 		w.damage = ICE_MOLOTOV_DAMAGE
+		w.description = "Freezes the ground.\nShoot it for icicles"
 	w.hold_center = Grenade.GLOBE_CENTER
+	w.icon_rotation_degrees = Vector3(14.0, 0.0, 0.0)
 	w.hold_position = Vector3(0.4, -0.25, -0.5) # right hand (make X negative for left), pushed out so the whole globe shows
 	w.hold_scale = 0.08
 	return w
@@ -176,6 +229,8 @@ func _globe_weapon(title: String, scene: PackedScene, kind: Grenade.Kind) -> Wea
 func _cane_weapon() -> WeaponData:
 	var w := WeaponData.new()
 	w.display_name = "Candy Cane"
+	w.price = CANDY_CANE_PRICE
+	w.description = "A new cane with\n%d shards" % (CANE_MAG_SIZE * CANE_MAGS)
 	w.model = candy_cane
 	w.sharp_model = candy_cane_sharp
 	w.is_grenade = false
@@ -191,6 +246,7 @@ func _cane_weapon() -> WeaponData:
 	w.max_ammo = CANE_MAG_SIZE
 	w.reserve = CANE_MAG_SIZE * (CANE_MAGS - 1)
 	w.hold_scale = 0.095 # ~45 cm long
+	w.icon_rotation_degrees = _aim(Vector3(-0.5, -1.0, 0.0), Vector3.BACK) # standing up, hook on top
 	w.hold_position = Vector3(0.27, -0.22, -0.42)
 	# the point of the straight part you hold it by; the sharp model sits 3.34 to the side
 	w.hold_center = Vector3(-1.0, 0.0, 0.4)
@@ -211,9 +267,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _enabled:
 		return
 	if event.is_action_pressed("weap_next"):
-		equip(_index + 1)
+		_scroll(1)
 	elif event.is_action_pressed("weap_prev"):
-		equip(_index - 1)
+		_scroll(-1)
 	elif event.is_action_pressed("attack"):
 		# the click that re-captures the mouse shouldn't start a charge
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -228,8 +284,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
 			var slot: int = k.keycode - KEY_1
-			if slot >= 0 and slot < weapons.size():
-				equip(slot)
+			if slot >= 0 and slot < slots.size():
+				_equip_slot(slot)
 			elif k.keycode == KEY_R:
 				_reload()
 
@@ -291,13 +347,48 @@ func _update_pose(delta: float) -> void:
 		cos(_shake_t * 35.0) * 8.0) * amp
 
 
+## Next or previous slot, skipping the empty ones.
+func _scroll(step: int) -> void:
+	for i in range(1, slots.size()):
+		var slot := wrapi(slot_of(_index) + step * i, 0, slots.size())
+		if _next_in_slot(slot) >= 0:
+			_equip_slot(slot)
+			return
+
+
+func _equip_slot(slot: int) -> void:
+	var next := _next_in_slot(slot)
+	if next >= 0 and slot != slot_of(_index):
+		equip(next)
+
+
+## Which slot a weapon is in, -1 for no weapon.
+func slot_of(index: int) -> int:
+	for slot in slots.size():
+		if index in slots[slot]:
+			return slot
+	return -1
+
+
+## The weapon that comes out of a slot, -1 if it's empty.
+func _next_in_slot(slot: int) -> int:
+	var index: int = slots[slot][0]
+	if weapons[index].random_reward:
+		return globes[0] if not globes.is_empty() else -1
+	return index if _has_any(index) else -1
+
+
+func _has_any(index: int) -> bool:
+	return not weapons[index].is_grenade or weapons[index].ammo > 0
+
+
 func equip(i: int) -> void:
 	if weapons.is_empty() or _state in [State.BITING, State.STABBING, State.BACKSTABBING]:
 		return
 	if _state == State.THROWING and not _globe_gone:
 		return # still in the hand; once it's gone you can switch right away
 	var idx := wrapi(i, 0, weapons.size())
-	if idx == _index:
+	if idx == _index or not _has_any(idx):
 		return
 	if _state == State.SHAKING:
 		_cancel_shake() # switching mid-charge cancels the throw
@@ -308,6 +399,10 @@ func equip(i: int) -> void:
 	_show_held()
 
 
+func current_index() -> int:
+	return _index
+
+
 func current_weapon() -> WeaponData:
 	return weapons[_index] if _index >= 0 else null
 
@@ -315,17 +410,77 @@ func current_weapon() -> WeaponData:
 ## Off while the player is dead: ignores input and drops a charge in progress.
 func set_enabled(on: bool) -> void:
 	_enabled = on
+	if not on:
+		stop_attack()
+
+
+## Stop firing and drop a charge in progress.
+func stop_attack() -> void:
 	_trigger = false
-	if not on and _state == State.SHAKING:
+	if _state == State.SHAKING:
 		_cancel_shake()
 
 
 func add_ammo(index: int, amount := 1) -> void:
 	var w := weapons[index]
-	w.ammo = mini(w.ammo + amount, w.max_ammo)
+	if w.random_reward:
+		amount = mini(amount, GLOBES_MAX - globes.size())
+		for _n in amount:
+			globes.append(index)
+		w.ammo += amount
+	else:
+		w.ammo = mini(w.ammo + amount, w.max_ammo)
 	ammo_changed.emit(w)
 	if index == _index and _held == null and _state == State.IDLE:
 		_show_held()
+
+
+## Call after every kill. Once there are enough, you get a random snow globe (nothing
+## if you can't carry any more).
+func count_kill() -> void:
+	globe_kills += 1
+	if globe_kills < globe_goal:
+		return
+	globe_kills = 0
+	globe_goal = randi_range(SNOWGLOBE_KILLS_MIN, SNOWGLOBE_KILLS_MAX)
+	_add_random_globe()
+
+
+func _add_random_globe() -> void:
+	var choices: Array[int] = []
+	for i in weapons.size():
+		if weapons[i].random_reward:
+			choices.append(i)
+	if not choices.is_empty() and globes.size() < GLOBES_MAX:
+		var index: int = choices.pick_random()
+		add_ammo(index)
+		weapon_earned.emit(weapons[index])
+
+
+## Is there anything to buy for this weapon?
+func needs_refill(index: int) -> bool:
+	var w := weapons[index]
+	return w.sharpened or w.ammo < w.max_ammo or w.reserve < w.full_reserve
+
+
+## One more grenade, or a whole new weapon for the ones that shoot. Returns false if
+## it's being bitten or stabbed with right now.
+func refill(index: int) -> bool:
+	var w := weapons[index]
+	if w.is_grenade:
+		add_ammo(index)
+		return true
+	var in_hand := index == _index
+	if in_hand and _state in [State.BITING, State.STABBING, State.BACKSTABBING]:
+		return false
+	w.sharpened = false
+	w.ammo = w.max_ammo
+	w.reserve = w.full_reserve
+	ammo_changed.emit(w)
+	if in_hand:
+		_state = State.IDLE # no need to finish a reload
+		_show_held()
+	return true
 
 
 # ---------------------------------------------------------------- held model
@@ -562,6 +717,8 @@ func _throw(w: WeaponData) -> void:
 
 	_send_throw()
 	w.ammo -= 1
+	if w.random_reward:
+		globes.pop_front() # always the one in your hand
 	ammo_changed.emit(w)
 	pivot.visible = false # the globe has left your hand
 	_globe_gone = true
@@ -572,7 +729,9 @@ func _throw(w: WeaponData) -> void:
 	_globe_gone = false
 	_state = State.IDLE
 	_charged = false
-	if w.ammo > 0:
+	var next := _next_in_slot(slot_of(_index))
+	if next >= 0:
+		_index = next
 		_show_held() # pull out the next one
 	else:
 		_switch_to_available()
@@ -605,11 +764,10 @@ func _rpc_spawn_grenade(index: int, number: int, from: Vector3, dir: Vector3, ex
 
 
 func _switch_to_available() -> void:
-	for i in range(1, weapons.size()):
-		var idx := wrapi(_index + i, 0, weapons.size())
-		var o := weapons[idx]
-		if not o.is_grenade or o.ammo > 0:
-			equip(idx)
+	for i in range(1, slots.size()):
+		var slot := wrapi(slot_of(_index) + i, 0, slots.size())
+		if _next_in_slot(slot) >= 0:
+			_equip_slot(slot)
 			return
 	_show_held() # nothing left to hold: empty hands
 
@@ -713,6 +871,7 @@ func _rpc_shatter_globe(globe_name: String, at: Vector3, random_seed: int) -> vo
 	var storm := IcicleStorm.new()
 	storm.damage = ICICLE_DAMAGE
 	storm.head_damage = ICICLE_HEAD_DAMAGE
+	storm.attacker = _thrower
 	get_tree().current_scene.add_child(storm)
 	storm.global_position = at
 	storm.start(random_seed)
@@ -1002,14 +1161,14 @@ func _rpc_backstab_hit(target: NodePath, damage: float) -> void:
 	get_tree().current_scene.add_child(crumbs)
 	crumbs.global_position = body.global_position + Vector3.UP * 0.35
 	crumbs.emitting = true
-	body.take_damage(damage) # only the target's owner applies it
+	body.take_damage(damage, _thrower) # only the target's owner applies it
 
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_hit(target: NodePath, damage: float) -> void:
 	var body := get_node_or_null(target)
 	if body and body.has_method("take_damage"):
-		body.take_damage(damage) # only the target's owner applies it
+		body.take_damage(damage, _thrower) # only the target's owner applies it
 
 
 # ---------------------------------------------------------------- telling other players

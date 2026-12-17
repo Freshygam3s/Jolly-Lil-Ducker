@@ -4,8 +4,8 @@ extends Node3D
 ## outward, flying shards, cold mist and a damage/slow zone. Needs Godot 4.1+.
 ##
 ## Gameplay hook: every `tick` seconds, bodies standing inside get
-##   body.apply_ice(damage, slow, seconds)   if they have that method, else
-##   body.take_damage(damage)                if they have that one.
+##   body.apply_ice(damage, slow, seconds, attacker)   if they have that method, else
+##   body.take_damage(damage, attacker)                if they have that one.
 
 @export var radius := 3.0
 @export var duration := 7.0
@@ -13,6 +13,9 @@ extends Node3D
 ## 0.5 = target moves at half speed (your player script decides what to do with it)
 @export var slow := 0.5
 @export var tick := 0.5
+
+## Who threw it, and gets the kills.
+var attacker: Node
 
 var _disc_mat: StandardMaterial3D
 var _spikes: Array[Node3D] = []
@@ -205,11 +208,12 @@ func _build_damage_area() -> void:
 
 
 func _on_tick() -> void:
+	var by: Node = attacker if is_instance_valid(attacker) else null # may have left the game
 	for body in _area.get_overlapping_bodies():
 		if body.has_method("apply_ice"):
-			body.apply_ice(damage_per_second * tick, slow, tick * 2.0)
+			body.apply_ice(damage_per_second * tick, slow, tick * 2.0, by)
 		elif body.has_method("take_damage"):
-			body.take_damage(damage_per_second * tick)
+			body.take_damage(damage_per_second * tick, by)
 
 
 func _end() -> void:

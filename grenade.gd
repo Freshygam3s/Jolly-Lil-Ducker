@@ -50,6 +50,7 @@ const GLOBE_CENTER := Vector3(0.0, 0.745, -0.994)
 ## Failsafe: always detonates after this many seconds in the world.
 @export var max_lifetime := 20.0
 
+var _thrower: Node
 var _landed := false
 var _detonated := false
 var _pending := false
@@ -95,6 +96,7 @@ func _ready() -> void:
 ## Call after add_child(). `thrower` (optional) is ignored by collisions so you
 ## don't hit yourself.
 func throw(from: Vector3, direction: Vector3, speed := 14.0, thrower: Node = null) -> void:
+	_thrower = thrower
 	if thrower is PhysicsBody3D:
 		add_collision_exception_with(thrower)
 	global_position = from
@@ -167,6 +169,8 @@ func _explode() -> void:
 	if kind == Kind.ICE_MOLOTOV:
 		fx = IceField.new()
 		fx.damage_per_second = damage
+		if is_instance_valid(_thrower):
+			fx.attacker = _thrower
 	else:
 		fx = SnowCloud.new()
 	get_tree().current_scene.add_child(fx)

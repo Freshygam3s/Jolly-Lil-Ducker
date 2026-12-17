@@ -21,17 +21,21 @@ extends CanvasLayer
 @onready var _hit_marker: Control = %HitMarker
 @onready var _slots: VBoxContainer = %WeaponSlots
 @onready var _slot_template: Control = %SlotTemplate
+@onready var _money: Label = %Money
+@onready var _buy_menu: BuyMenu = %BuyMenu
 @onready var _death: Control = %DeathScreen
 @onready var _respawn_label: Label = %RespawnLabel
 
 var _player: Player
 var _weapons: WeaponManager
-var _rows: Array[Control] = []
+var _rows: Array[Control] = [] # one for every slot
 var _flash := 0.0 # 1 = just got hit, fades to 0
 var _trail_tween: Tween
 var _death_tween: Tween
 var _hit_tween: Tween
 var _marker_color := Color.WHITE
+var _money_tween: Tween
+var _last_money := 0
 
 
 ## Call after add_child().
@@ -46,18 +50,24 @@ func setup(player: Player) -> void:
 	_on_health_changed(player.health.current, player.health.max_health)
 	_trail.value = _bar.value
 
-	for i in _weapons.weapons.size():
+	for i in _weapons.slots.size():
 		var row := _slot_template.duplicate() as Control
 		row.show()
 		row.get_node("Row/Key").text = str(i + 1)
-		row.get_node("Row/Name").text = _weapons.weapons[i].display_name
+		row.get_node("Row/Name").text = _weapons.weapons[_weapons.slots[i][0]].display_name
 		_slots.add_child(row)
 		_rows.append(row)
 	_weapons.weapon_changed.connect(_refresh_weapons)
 	_weapons.ammo_changed.connect(_refresh_weapons)
+	_weapons.weapon_earned.connect(_on_weapon_earned)
 	_hit_marker.draw.connect(_draw_hit_marker)
 	_weapons.hit_landed.connect(_show_hit_marker)
 	_refresh_weapons(null)
+
+	_last_money = player.money
+	_money.text = "$%d" % player.money
+	player.money_changed.connect(_on_money_changed)
+	_buy_menu.setup(player)
 
 
 func _process(delta: float) -> void:
@@ -97,6 +107,19 @@ func _on_health_changed(current: float, maximum: float) -> void:
 	_trail_tween.tween_property(_trail, "value", current, 0.35).set_ease(Tween.EASE_OUT)
 
 
+## Flashes green when you earn something and red when you spend it.
+func _on_money_changed(amount: int) -> void:
+	if amount == _last_money:
+		return
+	_money.text = "$%d" % amount
+	_money.self_modulate = health_color if amount > _last_money else low_color
+	_last_money = amount
+	if _money_tween:
+		_money_tween.kill()
+	_money_tween = create_tween()
+	_money_tween.tween_property(_money, "self_modulate", Color.WHITE, 0.6)
+
+
 func _on_damaged(_amount: float) -> void:
 	_flash = 1.0
 
@@ -127,7 +150,7 @@ func _draw_hit_marker() -> void:
 
 func _refresh_weapons(_weapon: WeaponData) -> void:
 	for i in _rows.size():
-		var w := _weapons.weapons[i]
+		var w := _weapons.weapons[_weapons.slots[i][0]]
 		var ammo := _rows[i].get_node("Row/Ammo") as Label
 		var uses_ammo := w.is_grenade or (w.shard_model != null and not w.sharpened)
 		if uses_ammo: # shards: magazine / spare, grenades: carried / most you can carry
@@ -137,8 +160,20 @@ func _refresh_weapons(_weapon: WeaponData) -> void:
 		else:
 			ammo.text = ""
 		var empty := uses_ammo and w.ammo <= 0
+		if w.random_reward: # all the snow globes together
+			ammo.text = "%d / %d" % [_weapons.globes.size(), WeaponManager.GLOBES_MAX]
+			empty = _weapons.globes.is_empty()
 		ammo.modulate = low_color if empty else Color.WHITE
-		_rows[i].modulate.a = 1.0 if w == _weapons.current_weapon() else 0.5
+		_rows[i].modulate.a = 1.0 if i == _weapons.slot_of(_weapons.current_index()) else 0.5
+
+
+## The weapon's row lights up green for a moment.
+func _on_weapon_earned(weapon: WeaponData) -> void:
+	var row := _rows[_weapons.slot_of(_weapons.weapons.find(weapon))]
+	row.self_modulate = Color(1.0, 4.0, 1.5)
+	var t := row.create_tween()
+	t.tween_interval(0.4)
+	t.tween_property(row, "self_modulate", Color.WHITE, 0.8)
 
 
 func _on_died() -> void:

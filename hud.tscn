@@ -2,6 +2,8 @@
 
 [ext_resource type="Script" path="res://hud.gd" id="1_hud"]
 
+[ext_resource type="Script" path="res://buy_menu.gd" id="2_buy"]
+
 [sub_resource type="Gradient" id="Gradient_hurt"]
 offsets = PackedFloat32Array(0.45, 1)
 colors = PackedColorArray(0.8, 0.05, 0.05, 0, 0.8, 0.05, 0.05, 1)
@@ -214,6 +216,28 @@ grow_vertical = 0
 mouse_filter = 2
 theme_override_constants/separation = 6
 
+[node name="MoneyPanel" type="PanelContainer" parent="Root/WeaponSlots"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("Style_panel")
+
+[node name="Row" type="HBoxContainer" parent="Root/WeaponSlots/MoneyPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="Money" type="Label" parent="Root/WeaponSlots/MoneyPanel/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "$800"
+
+[node name="Hint" type="Label" parent="Root/WeaponSlots/MoneyPanel/Row"]
+modulate = Color(1, 1, 1, 0.6)
+layout_mode = 2
+text = "B  Buy"
+
 [node name="SlotTemplate" type="PanelContainer" parent="Root/WeaponSlots"]
 unique_name_in_owner = true
 visible = false
@@ -239,6 +263,18 @@ text = "Weapon"
 [node name="Ammo" type="Label" parent="Root/WeaponSlots/SlotTemplate/Row"]
 layout_mode = 2
 text = "3 / 5"
+
+[node name="BuyMenu" type="Control" parent="Root"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_buy")
 
 [node name="DeathScreen" type="ColorRect" parent="Root"]
 unique_name_in_owner = true
