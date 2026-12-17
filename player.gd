@@ -3,6 +3,11 @@ extends CharacterBody3D
 
 signal money_changed(amount: int)
 
+## How far behind the other ducks are shown, in seconds. It leaves time for late
+## updates to arrive, so they move smoothly.
+const SMOOTHING := 0.1
+## A duck that moves further than this between two updates has teleported.
+const TELEPORT_DISTANCE := 3.0
 const HUD_SCENE := preload("res://hud.tscn")
 
 @export_group("Movement")
@@ -36,10 +41,20 @@ const HUD_SCENE := preload("res://hud.tscn")
 @export var walk_anim := &""
 @export var jump_anim := &""
 
-# Add this property to your MultiplayerSynchronizer so other players see your animations
+# The MultiplayerSynchronizer in Player.tscn sends these two to the other players.
 @export var synced_anim: StringName = &""
-# Sync this one too, so a dead player disappears for everybody
-@export var dead := false:
+# Where the duck is and where it looks: [time, x, y, z, yaw, pitch, 1 if dead].
+# Only its owner sets this, everybody else follows it in _follow_owner().
+@export var net_move := PackedFloat32Array():
+	set(value):
+		net_move = value
+		if is_inside_tree() and not is_multiplayer_authority():
+			_receive_move(value)
+
+var player_name := "Duck"
+## Who killed us last, "" if it was nobody.
+var killer_name := ""
+var dead := false:
 	set(value):
 		dead = value
 		if is_node_ready():
@@ -57,6 +72,8 @@ var money := 0:
 var _spawn: Transform3D
 var _slow := 1.0
 var _slow_until := 0.0
+var _updates: Array[PackedFloat32Array] = [] # of net_move, oldest first
+var _clock_offset := 0.0 # our clock minus the owner's clock
 var _last_attacker: Node # who the latest damage came from, null for falling off the map
 
 func _enter_tree() -> void:
@@ -123,6 +140,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+func _process(_delta: float) -> void:
+	if not is_multiplayer_authority():
+		_follow_owner()
+
 func _physics_process(delta: float) -> void:
 	if is_multiplayer_authority() and not dead:
 		if not is_on_floor():
@@ -172,7 +193,42 @@ func _physics_process(delta: float) -> void:
 		if global_position.y < kill_height:
 			take_damage(health.current)
 
+	if is_multiplayer_authority():
+		var at := global_position
+		net_move = PackedFloat32Array([Time.get_ticks_msec() / 1000.0, at.x, at.y, at.z,
+			rotation.y, head.rotation.x, 1.0 if dead else 0.0])
 	_apply_animation()
+
+func _receive_move(update: PackedFloat32Array) -> void:
+	if update.size() != 7 or (not _updates.is_empty() and update[0] <= _updates[-1][0]):
+		return
+	# the update that got here fastest tells best how far apart the clocks are
+	var offset := Time.get_ticks_msec() / 1000.0 - update[0]
+	if _updates.is_empty() or offset < _clock_offset:
+		_clock_offset = offset
+	else:
+		_clock_offset = lerpf(_clock_offset, offset, 0.01)
+	_updates.append(update)
+
+# Shows another player's duck where it was SMOOTHING seconds ago, in between updates.
+func _follow_owner() -> void:
+	if _updates.is_empty():
+		return
+	var time := Time.get_ticks_msec() / 1000.0 - _clock_offset - SMOOTHING
+	while _updates.size() > 1 and _updates[1][0] <= time:
+		_updates.pop_front()
+	var from := _updates[0]
+	var to := _updates[1] if _updates.size() > 1 else from
+	var start := Vector3(from[1], from[2], from[3])
+	var end := Vector3(to[1], to[2], to[3])
+	var t := 0.0
+	if to[0] > from[0] and from[6] == to[6] and start.distance_to(end) < TELEPORT_DISTANCE:
+		t = clampf((time - from[0]) / (to[0] - from[0]), 0.0, 1.0)
+	global_position = start.lerp(end, t)
+	rotation.y = lerp_angle(from[4], to[4], t)
+	head.rotation.x = lerpf(from[5], to[5], t)
+	if dead != (from[6] > 0.5):
+		dead = from[6] > 0.5
 
 func _pick_animation(direction: Vector3) -> void:
 	var target := idle_anim
@@ -216,7 +272,9 @@ func _on_died() -> void:
 	weapons.set_enabled(false)
 	velocity = Vector3.ZERO
 	_slow_until = 0.0
+	killer_name = ""
 	if _last_attacker is Player and _last_attacker != self:
+		killer_name = _last_attacker.player_name
 		_last_attacker.rpc_got_kill.rpc_id(_last_attacker.get_multiplayer_authority())
 	await get_tree().create_timer(respawn_delay).timeout
 	if is_inside_tree():
@@ -230,7 +288,8 @@ func rpc_got_kill() -> void:
 		weapons.count_kill()
 
 func _respawn() -> void:
-	global_transform = _spawn
+	var game := get_tree().get_first_node_in_group("game") as Game
+	global_transform = game.free_spawn_point(self) if game else _spawn
 	head.rotation.x = 0.0
 	reset_physics_interpolation()
 	dead = false

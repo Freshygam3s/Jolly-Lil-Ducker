@@ -11,3 +11,4 @@
 - Bullets from candy cane are shards of a candy cane
 - candy cane mag size = 20, 3 mags
 - coal launcer and snowball launcher
+- make it multiplayer

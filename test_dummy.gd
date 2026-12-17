@@ -2,7 +2,8 @@ class_name TestDummy
 extends StaticBody3D
 ## Wooden decoy duck for trying out weapons. It has no health bar: every hit just pops
 ## up a number with the damage it did. When it has taken as much as a player can, it
-## falls over, counts as a kill, and gets back up a moment later.
+## falls over, counts as a kill, and gets back up a moment later. It only pays while
+## you're alone, so nobody can get rich on dummies in a real game.
 ## The hitbox is copied from Player.tscn when the game starts, so change it there
 ## (that's why the editor warns that this scene has no shape).
 ## Anything that calls take_damage() works (shards, stabs, ice).
@@ -47,8 +48,7 @@ func take_damage(amount: float, attacker: Node = null) -> void:
 	_show_number(amount)
 	_damage_taken += amount
 	if health > 0.0 and _damage_taken >= health:
-		# this runs on every peer, only the killer's own game pays out
-		if attacker is Player and attacker.is_multiplayer_authority():
+		if attacker is Player and attacker.is_multiplayer_authority() and multiplayer.get_peers().is_empty():
 			attacker.rpc_got_kill()
 		_fall_over()
 

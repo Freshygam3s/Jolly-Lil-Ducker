@@ -1,0 +1,257 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game.gd" id="1_game"]
+
+[sub_resource type="StyleBoxFlat" id="Panel"]
+content_margin_left = 32.0
+content_margin_top = 26.0
+content_margin_right = 32.0
+content_margin_bottom = 26.0
+bg_color = Color(0.06, 0.1, 0.18, 0.85)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="Button"]
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+bg_color = Color(0.2, 0.42, 0.62, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="Hover"]
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+bg_color = Color(0.28, 0.54, 0.77, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="Pressed"]
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+bg_color = Color(0.15, 0.33, 0.5, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="Disabled"]
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+bg_color = Color(0.2, 0.25, 0.33, 0.8)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="Focus"]
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.8)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="Edit"]
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+bg_color = Color(0, 0, 0, 0.45)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="Theme" id="Theme_menu"]
+default_font_size = 18
+Button/styles/normal = SubResource("Button")
+Button/styles/hover = SubResource("Hover")
+Button/styles/pressed = SubResource("Pressed")
+Button/styles/disabled = SubResource("Disabled")
+Button/styles/focus = SubResource("Focus")
+LineEdit/styles/normal = SubResource("Edit")
+LineEdit/styles/focus = SubResource("Focus")
+
+[node name="Game" type="Node3D" groups=["game"]]
+script = ExtResource("1_game")
+
+[node name="Players" type="Node3D" parent="."]
+
+[node name="Spawner" type="MultiplayerSpawner" parent="."]
+spawn_path = NodePath("../Players")
+
+[node name="MenuCamera" type="Node3D" parent="."]
+
+[node name="Camera3D" type="Camera3D" parent="MenuCamera"]
+transform = Transform3D(1, 0, 0, 0, 0.9659258, 0.25881904, 0, -0.25881904, 0.9659258, 0, 4, 11)
+
+[node name="Menu" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="Messages" type="VBoxContainer" parent="Menu"]
+unique_name_in_owner = true
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -324.0
+offset_top = 24.0
+offset_right = -24.0
+offset_bottom = 24.0
+grow_horizontal = 0
+mouse_filter = 2
+
+[node name="MainMenu" type="ColorRect" parent="Menu"]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("Theme_menu")
+color = Color(0.02, 0.05, 0.1, 0.35)
+
+[node name="Center" type="CenterContainer" parent="Menu/MainMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="Menu/MainMenu/Center"]
+custom_minimum_size = Vector2(400, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("Panel")
+
+[node name="Rows" type="VBoxContainer" parent="Menu/MainMenu/Center/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Menu/MainMenu/Center/Panel/Rows"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 32
+text = "Jolly Little Ducker"
+horizontal_alignment = 1
+
+[node name="NameLabel" type="Label" parent="Menu/MainMenu/Center/Panel/Rows"]
+layout_mode = 2
+modulate = Color(1, 1, 1, 0.7)
+theme_override_font_sizes/font_size = 14
+text = "Your name"
+
+[node name="NameEdit" type="LineEdit" parent="Menu/MainMenu/Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "Duck"
+max_length = 16
+
+[node name="HostButton" type="Button" parent="Menu/MainMenu/Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Host a game"
+
+[node name="Line" type="HSeparator" parent="Menu/MainMenu/Center/Panel/Rows"]
+layout_mode = 2
+
+[node name="AddressLabel" type="Label" parent="Menu/MainMenu/Center/Panel/Rows"]
+layout_mode = 2
+modulate = Color(1, 1, 1, 0.7)
+theme_override_font_sizes/font_size = 14
+text = "Address of the host (empty = this computer)"
+
+[node name="AddressEdit" type="LineEdit" parent="Menu/MainMenu/Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "192.168.1.20"
+
+[node name="JoinButton" type="Button" parent="Menu/MainMenu/Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Join"
+
+[node name="Status" type="Label" parent="Menu/MainMenu/Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 44)
+theme_override_colors/font_color = Color(1, 0.85, 0.5, 1)
+theme_override_font_sizes/font_size = 15
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="QuitButton" type="Button" parent="Menu/MainMenu/Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Quit"
+
+[node name="PauseMenu" type="ColorRect" parent="Menu"]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("Theme_menu")
+color = Color(0.02, 0.05, 0.1, 0.35)
+
+[node name="Center" type="CenterContainer" parent="Menu/PauseMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="Menu/PauseMenu/Center"]
+custom_minimum_size = Vector2(400, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("Panel")
+
+[node name="Rows" type="VBoxContainer" parent="Menu/PauseMenu/Center/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Menu/PauseMenu/Center/Panel/Rows"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 32
+text = "Still playing!"
+horizontal_alignment = 1
+
+[node name="PauseInfo" type="Label" parent="Menu/PauseMenu/Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+modulate = Color(1, 1, 1, 0.7)
+theme_override_font_sizes/font_size = 14
+horizontal_alignment = 1
+
+[node name="ResumeButton" type="Button" parent="Menu/PauseMenu/Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Resume"
+
+[node name="LeaveButton" type="Button" parent="Menu/PauseMenu/Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Leave game"

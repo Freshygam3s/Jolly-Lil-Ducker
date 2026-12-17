@@ -17,6 +17,14 @@ height = 0.30914307
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_a0tk4"]
 height = 1.529541
 
+[sub_resource type="SceneReplicationConfig" id="Replication_player"]
+properties/0/path = NodePath(".:net_move")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:synced_anim")
+properties/1/spawn = true
+properties/1/replication_mode = 2
+
 [node name="Player" type="CharacterBody3D" unique_id=471719011]
 collision_layer = 2
 script = ExtResource("1_kpjcp")
@@ -47,3 +55,7 @@ cane_shard = ExtResource("9_shard")
 
 [node name="Health" type="Node" parent="." unique_id=2115167256]
 script = ExtResource("6_health")
+
+[node name="Synchronizer" type="MultiplayerSynchronizer" parent="."]
+replication_interval = 0.033
+replication_config = SubResource("Replication_player")

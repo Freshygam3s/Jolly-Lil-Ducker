@@ -24,6 +24,7 @@ extends CanvasLayer
 @onready var _money: Label = %Money
 @onready var _buy_menu: BuyMenu = %BuyMenu
 @onready var _death: Control = %DeathScreen
+@onready var _death_title: Label = $Root/DeathScreen/Text/Title
 @onready var _respawn_label: Label = %RespawnLabel
 
 var _player: Player
@@ -179,6 +180,7 @@ func _on_weapon_earned(weapon: WeaponData) -> void:
 func _on_died() -> void:
 	_crosshair.hide()
 	_hit_marker.modulate.a = 0.0
+	_death_title.text = "You got ducked" if _player.killer_name == "" else "%s ducked you" % _player.killer_name
 	_death.modulate.a = 0.0
 	_death.show()
 	if _death_tween:

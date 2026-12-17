@@ -1221,5 +1221,5 @@ func _rpc_sync(index: int, state: int, holding: bool, rebuild: bool, sharp: bool
 ## Someone joined after we picked something up: tell them what we're holding.
 func _on_peer_connected(id: int) -> void:
 	await get_tree().create_timer(1.0).timeout # give them time to spawn our player
-	if is_inside_tree():
+	if is_inside_tree() and id in multiplayer.get_peers():
 		_rpc_sync.rpc_id(id, _index, int(_state), _held != null, true, _is_sharp())
