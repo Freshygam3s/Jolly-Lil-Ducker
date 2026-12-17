@@ -7,6 +7,8 @@ extends Node3D
 ## One player hosts and plays along, the others connect to them. The host decides who
 ## is in the game. Everybody moves their own duck and tells the others about it, see
 ## net_move in player.gd and the MultiplayerSynchronizer in Player.tscn.
+##
+## The host also puts everybody in a random team, but keeps the teams equally big.
 
 const PLAYER_SCENE := preload("res://Player.tscn")
 ## UDP. To play over the internet the host has to forward this port in their router.
@@ -201,14 +203,18 @@ func _rpc_register(player_name: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not _players.has_node(str(id)):
 		_add_player(id, player_name)
+		# the spawner only knows the teams everybody started in
+		for player: Player in _players.get_children():
+			_rpc_set_team.rpc_id(id, String(player.name), player.team)
 
 
 ## Host only. The spawner makes the duck for everybody, also for those who join later.
 func _add_player(id: int, wanted_name: String) -> void:
 	var player_name := _free_name(wanted_name)
-	_spawner.spawn([id, player_name, free_spawn_point()])
+	var team := _pick_team()
+	_spawner.spawn([id, player_name, free_spawn_point(), team])
 	if id != 1:
-		_rpc_message.rpc("%s joined" % player_name)
+		_rpc_message.rpc("%s joined the %s" % [player_name, Player.TEAM_NAMES[team]])
 
 
 ## Runs for everybody, with what was given to spawn().
@@ -217,6 +223,7 @@ func _make_player(data: Array) -> Node:
 	player.name = str(data[0]) # player.gd uses this to know whose duck it is
 	player.player_name = data[1]
 	player.transform = data[2]
+	player.team = data[3]
 	return player
 
 
@@ -246,7 +253,48 @@ func _on_peer_left(id: int) -> void:
 	var player := _players.get_node_or_null(str(id)) as Player
 	if player:
 		_rpc_message.rpc("%s left" % player.player_name)
-		player.queue_free() # the spawner removes it for everybody
+		_players.remove_child(player) # the spawner removes it for everybody
+		player.queue_free()
+		_balance_teams()
+
+
+# ---------------------------------------------------------------- teams
+
+func _team_members(team: int) -> Array[Player]:
+	var members: Array[Player] = []
+	for player: Player in _players.get_children():
+		if player.team == team:
+			members.append(player)
+	return members
+
+
+## A random one of the smallest teams.
+func _pick_team() -> int:
+	var sizes: Array = range(Player.TEAM_NAMES.size()).map(func(team: int) -> int:
+		return _team_members(team).size())
+	return range(sizes.size()).filter(func(team: int) -> bool:
+		return sizes[team] == sizes.min()).pick_random()
+
+
+## Somebody left: if that made the teams unfair, a random player switches. Otherwise
+## you could end up with only teammates and nobody to duck.
+func _balance_teams() -> void:
+	var smallest := _pick_team()
+	for team in Player.TEAM_NAMES.size():
+		var members := _team_members(team)
+		if members.size() - _team_members(smallest).size() >= 2:
+			var player: Player = members.pick_random()
+			_rpc_set_team.rpc(String(player.name), smallest)
+			_rpc_message.rpc("%s switched to the %s" % [player.player_name, Player.TEAM_NAMES[smallest]])
+			return
+
+
+## Runs for everybody.
+@rpc("authority", "call_local", "reliable")
+func _rpc_set_team(id: String, team: int) -> void:
+	var player := _players.get_node_or_null(id) as Player
+	if player:
+		player.team = team as Player.Team
 
 
 ## Tidies up a name somebody typed, and adds a number if it's taken.

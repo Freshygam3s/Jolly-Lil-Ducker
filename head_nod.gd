@@ -13,6 +13,8 @@ func _process_modification_with_delta(_delta: float) -> void:
 		return
 	var neck := skeleton.find_bone("neck_6")
 	if neck < 0:
+		neck = skeleton.find_bone("neck") # the white duck
+	if neck < 0:
 		return
 	var pose := skeleton.get_bone_global_pose(neck)
 	pose.basis = Basis(Vector3.RIGHT, -angle) * pose.basis

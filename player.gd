@@ -2,13 +2,32 @@ class_name Player
 extends CharacterBody3D
 
 signal money_changed(amount: int)
+signal team_changed
 
-## The other ducks are shown a little in the past, so late updates still arrive in time
-## and they move smoothly. How far, in seconds, depends on how bad the connection is.
-const SMOOTHING_MIN := 0.07
+## Interpolation: the other ducks are shown a little in the past, so most updates arrive
+## in time and they move smoothly in between. How far, in seconds, depends on how bad the
+## connection is.
+const SMOOTHING_MIN := 0.02
 const SMOOTHING_MAX := 0.4
+## The part of the updates that should arrive in time. Higher = smoother but further in
+## the past. The late ones are covered by prediction.
+const ON_TIME := 0.6
+## Prediction: when an update is late, a duck keeps going the way it went, for at most
+## this many seconds. If that was wrong, it glides to the right place.
+const PREDICTION_MAX := 0.15
 ## A duck that moves further than this between two updates has teleported.
 const TELEPORT_DISTANCE := 3.0
+
+## Every team has its own duck. The models need the same size and animation names.
+enum Team { MALLARDS, WHITE_DUCKS }
+const TEAM_NAMES: Array[String] = ["Mallards", "White Ducks"]
+const TEAM_MODELS: Array[PackedScene] = [
+	preload("res://Assets/Models/lowpoly_duck_animated.glb"),
+	preload("res://Models/White_duck.glb"),
+]
+## Can you hurt your own team?
+const FRIENDLY_FIRE := false
+
 const HUD_SCENE := preload("res://hud.tscn")
 
 @export_group("Movement")
@@ -53,6 +72,15 @@ const HUD_SCENE := preload("res://hud.tscn")
 			_receive_move(value)
 
 var player_name := "Duck"
+## The host decides this, see game.gd.
+var team := Team.MALLARDS:
+	set(value):
+		if value == team:
+			return
+		team = value
+		if is_node_ready():
+			_apply_team()
+		team_changed.emit()
 ## Who killed us last, "" if it was nobody.
 var killer_name := ""
 var dead := false:
@@ -77,6 +105,7 @@ var _updates: Array[PackedFloat32Array] = [] # of net_move, oldest first
 var _clock_offset := 0.0 # our clock minus the owner's clock
 var _smoothing := 0.1
 var _shown_offset := 0.0 # follows _clock_offset + _smoothing gradually, so nothing jumps
+var _correction := Vector3.ZERO # what's left of the latest wrong prediction
 var _last_attacker: Node # who the latest damage came from, null for falling off the map
 
 func _enter_tree() -> void:
@@ -85,6 +114,47 @@ func _enter_tree() -> void:
 		set_multiplayer_authority(name.to_int())
 
 func _ready() -> void:
+	_apply_team()
+	if is_multiplayer_authority():
+		# Local player: activate camera and lock mouse
+		if camera:
+			camera.current = true
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+		_spawn = global_transform
+		health.died.connect(_on_died)
+		money = start_money
+		var hud: Hud = HUD_SCENE.instantiate()
+		add_child(hud)
+		hud.setup(self)
+	else:
+		# Remote player: disable their camera & input on our client
+		if camera:
+			camera.current = false
+		set_process_unhandled_input(false)
+		# The physics engine moves the hitbox of a character one step too late, so shots
+		# at a moving duck would miss. A static one is always exactly where you see it.
+		PhysicsServer3D.body_set_mode(get_rid(), PhysicsServer3D.BODY_MODE_STATIC)
+
+# Puts the team's duck in place of the one that's there now
+func _apply_team() -> void:
+	var model := TEAM_MODELS[team]
+	var old: Node = $Visuals
+	if old.scene_file_path != model.resource_path:
+		var duck := model.instantiate()
+		var index := old.get_index()
+		remove_child(old)
+		old.queue_free()
+		duck.name = "Visuals"
+		add_child(duck)
+		move_child(duck, index)
+		anim_player = null
+	_find_animations()
+	if is_multiplayer_authority():
+		_hide_local_mesh_keep_shadow()
+	_apply_dead()
+
+func _find_animations() -> void:
 	if anim_player == null:
 		var players := find_children("*", "AnimationPlayer", true, false)
 		if players.size() > 0:
@@ -99,25 +169,10 @@ func _ready() -> void:
 		if jump_anim == &"":
 			jump_anim = _find_clip(clips, ["jump", "fly", "flap", "fall", "air"])
 
-	if is_multiplayer_authority():
-		# Local player: activate camera, lock mouse, and hide own mesh (keep shadow)
-		if camera:
-			camera.current = true
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		_hide_local_mesh_keep_shadow()
-
-		_spawn = global_transform
-		health.died.connect(_on_died)
-		money = start_money
-		var hud: Hud = HUD_SCENE.instantiate()
-		add_child(hud)
-		hud.setup(self)
-	else:
-		# Remote player: leave mesh visible, disable their camera & input on our client
-		if camera:
-			camera.current = false
-		set_process_unhandled_input(false)
-	_apply_dead()
+# Is `target` a teammate of `attacker` that can't be hurt by them?
+static func is_safe(target: Node, attacker: Node) -> bool:
+	return not FRIENDLY_FIRE and target is Player and attacker is Player \
+		and target != attacker and target.team == attacker.team
 
 func _hide_local_mesh_keep_shadow() -> void:
 	for node in find_children("*", "MeshInstance3D", true, false):
@@ -214,27 +269,61 @@ func _receive_move(update: PackedFloat32Array) -> void:
 		_clock_offset = offset
 	else:
 		_clock_offset = lerpf(_clock_offset, offset, 0.001) # clocks drift apart a little
-	# wait longer as soon as updates come in late, and slowly go back when they don't
-	var needed := clampf(offset - _clock_offset + SMOOTHING_MIN, SMOOTHING_MIN, SMOOTHING_MAX)
-	_smoothing = maxf(needed, lerpf(_smoothing, needed, 0.005))
-	_updates.append(update)
+	# this settles where ON_TIME of the updates need less than _smoothing
+	var late := offset - _clock_offset + SMOOTHING_MIN > _smoothing
+	_smoothing = clampf(_smoothing + (ON_TIME if late else ON_TIME - 1.0) * 0.01, SMOOTHING_MIN, SMOOTHING_MAX)
 
-# Shows another player's duck where it was a moment ago, in between two updates.
+	if _updates.is_empty():
+		_updates.append(update)
+		return
+	# if the duck was being predicted, this may say it's somewhere else
+	var before := _position_at(_shown_time())
+	_updates.append(update)
+	_correction += before - _position_at(_shown_time())
+	if _correction.length() > TELEPORT_DISTANCE:
+		_correction = Vector3.ZERO
+
+func _shown_time() -> float:
+	return Time.get_ticks_msec() / 1000.0 - _shown_offset
+
+# Where the owner was at a moment on their clock, going by _updates.
+func _position_at(time: float) -> Vector3:
+	var i := _updates.size() - 1
+	while i > 0 and _updates[i][0] > time:
+		i -= 1
+	# i is the latest update before `time`. Go towards the next one, or if there is none
+	# yet, on in the same direction as before
+	var predict := i == _updates.size() - 1
+	var from := _updates[maxi(i - 1, 0)] if predict else _updates[i]
+	var to := _updates[i] if predict else _updates[i + 1]
+	var start := Vector3(from[1], from[2], from[3])
+	var end := Vector3(to[1], to[2], to[3])
+	if to[0] <= from[0] or from[6] != to[6] or start.distance_to(end) > TELEPORT_DISTANCE:
+		return end if predict else start
+	if not predict:
+		return start.lerp(end, clampf((time - from[0]) / (to[0] - from[0]), 0.0, 1.0))
+	var speed := (end - start) / (to[0] - from[0])
+	speed.y = 0.0 # or it would sink into the ground when landing
+	return end + speed * clampf(time - to[0], 0.0, PREDICTION_MAX)
+
+# Shows another player's duck where it was a moment ago.
 func _follow_owner(delta: float) -> void:
 	if _updates.is_empty():
 		return
 	_shown_offset = move_toward(_shown_offset, _clock_offset + _smoothing, delta * 0.2)
-	var time := Time.get_ticks_msec() / 1000.0 - _shown_offset
-	while _updates.size() > 1 and _updates[1][0] <= time:
+	_correction *= exp(-delta * 12.0)
+	var time := _shown_time()
+	# keep one update from before `time`, and one more to predict with
+	while _updates.size() > 2 and _updates[2][0] <= time:
 		_updates.pop_front()
-	var from := _updates[0]
-	var to := _updates[1] if _updates.size() > 1 else from
-	var start := Vector3(from[1], from[2], from[3])
-	var end := Vector3(to[1], to[2], to[3])
+	global_position = _position_at(time) + _correction
+
+	var i := 1 if _updates.size() > 1 and _updates[1][0] <= time else 0
+	var from := _updates[i]
+	var to := _updates[mini(i + 1, _updates.size() - 1)]
 	var t := 0.0
-	if to[0] > from[0] and from[6] == to[6] and start.distance_to(end) < TELEPORT_DISTANCE:
+	if to[0] > from[0] and from[6] == to[6]:
 		t = clampf((time - from[0]) / (to[0] - from[0]), 0.0, 1.0)
-	global_position = start.lerp(end, t)
 	rotation.y = lerp_angle(from[4], to[4], t)
 	head.rotation.x = lerpf(from[5], to[5], t)
 	if dead != (from[6] > 0.5):
@@ -262,7 +351,7 @@ func _find_clip(clips: PackedStringArray, keywords: Array[String]) -> StringName
 
 # Called by IceField on every peer, so only the owner of this player applies it.
 func apply_ice(damage: float, slow: float, seconds: float, attacker: Node = null) -> void:
-	if not is_multiplayer_authority() or dead:
+	if not is_multiplayer_authority() or dead or is_safe(self, attacker):
 		return
 	_slow = slow
 	_slow_until = Time.get_ticks_msec() + seconds * 1000.0
@@ -270,7 +359,7 @@ func apply_ice(damage: float, slow: float, seconds: float, attacker: Node = null
 
 # Like apply_ice: call it on every peer, only the owner of this player applies it.
 func take_damage(amount: float, attacker: Node = null) -> void:
-	if is_multiplayer_authority():
+	if is_multiplayer_authority() and not is_safe(self, attacker):
 		_last_attacker = attacker
 		health.take_damage(amount)
 

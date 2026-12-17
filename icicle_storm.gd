@@ -154,7 +154,8 @@ func _hit_somebody(tip: Vector3) -> bool:
 	# this runs on every peer, only the target's owner applies it
 	var by: Node = attacker if is_instance_valid(attacker) else null # may have left the game
 	target.take_damage(head_damage if headshot else damage, by)
-	hit.emit(headshot)
+	if not Player.is_safe(target, by):
+		hit.emit(headshot)
 	return true
 
 

@@ -850,8 +850,13 @@ func _rpc_spawn_shard(index: int, eye: Vector3, muzzle: Vector3, dir: Vector3) -
 		_recoil(_held, w)
 
 
+## Can we hurt this? Not the map, and not our own team.
+func _can_hurt(body: Node) -> bool:
+	return body.has_method("take_damage") and not Player.is_safe(body, _thrower)
+
+
 func _on_shard_hit(body: Node, shape: int, w: WeaponData) -> void:
-	if body.has_method("take_damage"):
+	if _can_hurt(body):
 		var headshot := is_head(body, shape)
 		_rpc_hit.rpc(body.get_path(), w.shard_head_damage if headshot else w.shard_damage)
 		hit_landed.emit(headshot)
@@ -957,7 +962,7 @@ func _bite_anim(pivot: Node3D, w: WeaponData) -> Tween:
 ## The duck's head dips onto the cane and chews. The holder feels it in the camera,
 ## everyone else sees the neck move.
 func _nod_head() -> void:
-	if _nod == null and _thrower:
+	if not is_instance_valid(_nod) and _thrower: # it goes away with the duck when you switch teams
 		for skeleton in _thrower.find_children("*", "Skeleton3D", true, false):
 			_nod = HeadNod.new()
 			skeleton.add_child(_nod)
@@ -971,7 +976,7 @@ func _nod_head() -> void:
 
 
 func _set_nod(angle: float) -> void:
-	if _nod:
+	if is_instance_valid(_nod):
 		_nod.angle = angle
 	if _is_local and _camera:
 		_camera.rotation.x = -angle * 0.2 # gentle, so it doesn't make anyone seasick
@@ -1018,7 +1023,7 @@ func _stab_anim(pivot: Node3D, w: WeaponData) -> Tween:
 
 func _stab_hit(w: WeaponData) -> void:
 	var hit := _stab_target(w.reach)
-	if not hit.is_empty():
+	if not hit.is_empty() and _can_hurt(hit.collider):
 		_rpc_hit.rpc(hit.collider.get_path(), _stab_damage(w, hit))
 		hit_landed.emit(is_head(hit.collider, hit.shape))
 
@@ -1081,7 +1086,7 @@ func _tilt_camera(degrees: float) -> void:
 
 func _backstab_hit(w: WeaponData) -> void:
 	var hit := _stab_target(w.reach)
-	if hit.is_empty():
+	if hit.is_empty() or not _can_hurt(hit.collider):
 		return
 	if _is_behind(hit.collider):
 		_rpc_backstab_hit.rpc(hit.collider.get_path(), w.backstab_damage)

@@ -10,6 +10,7 @@ extends CanvasLayer
 @export var low_color := Color(0.9, 0.25, 0.25)
 @export var frozen_color := Color(0.4, 0.78, 1.0)
 @export var hit_color := Color.WHITE
+@export var team_colors: Array[Color] = [Color(0.45, 0.9, 0.55), Color.WHITE]
 @export var headshot_color := Color(1.0, 0.15, 0.15)
 
 @onready var _bar: ProgressBar = %HealthBar
@@ -22,6 +23,7 @@ extends CanvasLayer
 @onready var _slots: VBoxContainer = %WeaponSlots
 @onready var _slot_template: Control = %SlotTemplate
 @onready var _money: Label = %Money
+@onready var _team: Label = %Team
 @onready var _buy_menu: BuyMenu = %BuyMenu
 @onready var _death: Control = %DeathScreen
 @onready var _death_title: Label = $Root/DeathScreen/Text/Title
@@ -69,6 +71,13 @@ func setup(player: Player) -> void:
 	_money.text = "$%d" % player.money
 	player.money_changed.connect(_on_money_changed)
 	_buy_menu.setup(player)
+	player.team_changed.connect(_show_team)
+	_show_team()
+
+
+func _show_team() -> void:
+	_team.text = Player.TEAM_NAMES[_player.team]
+	_team.modulate = team_colors[_player.team]
 
 
 func _process(delta: float) -> void:
