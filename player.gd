@@ -3,9 +3,10 @@ extends CharacterBody3D
 
 signal money_changed(amount: int)
 
-## How far behind the other ducks are shown, in seconds. It leaves time for late
-## updates to arrive, so they move smoothly.
-const SMOOTHING := 0.1
+## The other ducks are shown a little in the past, so late updates still arrive in time
+## and they move smoothly. How far, in seconds, depends on how bad the connection is.
+const SMOOTHING_MIN := 0.07
+const SMOOTHING_MAX := 0.4
 ## A duck that moves further than this between two updates has teleported.
 const TELEPORT_DISTANCE := 3.0
 const HUD_SCENE := preload("res://hud.tscn")
@@ -74,6 +75,8 @@ var _slow := 1.0
 var _slow_until := 0.0
 var _updates: Array[PackedFloat32Array] = [] # of net_move, oldest first
 var _clock_offset := 0.0 # our clock minus the owner's clock
+var _smoothing := 0.1
+var _shown_offset := 0.0 # follows _clock_offset + _smoothing gradually, so nothing jumps
 var _last_attacker: Node # who the latest damage came from, null for falling off the map
 
 func _enter_tree() -> void:
@@ -140,9 +143,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not is_multiplayer_authority():
-		_follow_owner()
+		_follow_owner(delta)
 
 func _physics_process(delta: float) -> void:
 	if is_multiplayer_authority() and not dead:
@@ -204,17 +207,24 @@ func _receive_move(update: PackedFloat32Array) -> void:
 		return
 	# the update that got here fastest tells best how far apart the clocks are
 	var offset := Time.get_ticks_msec() / 1000.0 - update[0]
-	if _updates.is_empty() or offset < _clock_offset:
+	if _updates.is_empty():
+		_clock_offset = offset
+		_shown_offset = offset + _smoothing
+	elif offset < _clock_offset:
 		_clock_offset = offset
 	else:
-		_clock_offset = lerpf(_clock_offset, offset, 0.01)
+		_clock_offset = lerpf(_clock_offset, offset, 0.001) # clocks drift apart a little
+	# wait longer as soon as updates come in late, and slowly go back when they don't
+	var needed := clampf(offset - _clock_offset + SMOOTHING_MIN, SMOOTHING_MIN, SMOOTHING_MAX)
+	_smoothing = maxf(needed, lerpf(_smoothing, needed, 0.005))
 	_updates.append(update)
 
-# Shows another player's duck where it was SMOOTHING seconds ago, in between updates.
-func _follow_owner() -> void:
+# Shows another player's duck where it was a moment ago, in between two updates.
+func _follow_owner(delta: float) -> void:
 	if _updates.is_empty():
 		return
-	var time := Time.get_ticks_msec() / 1000.0 - _clock_offset - SMOOTHING
+	_shown_offset = move_toward(_shown_offset, _clock_offset + _smoothing, delta * 0.2)
+	var time := Time.get_ticks_msec() / 1000.0 - _shown_offset
 	while _updates.size() > 1 and _updates[1][0] <= time:
 		_updates.pop_front()
 	var from := _updates[0]

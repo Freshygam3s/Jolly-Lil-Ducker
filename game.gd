@@ -30,9 +30,11 @@ static var _notice := ""
 @onready var _pause_menu: Control = %PauseMenu
 @onready var _pause_info: Label = %PauseInfo
 @onready var _messages: VBoxContainer = %Messages
+@onready var _connection: Label = %Connection
 
 var _playing := false
 var _joining := false
+var _next_check := 0.0
 
 
 func _ready() -> void:
@@ -41,6 +43,7 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_join_failed)
 	multiplayer.server_disconnected.connect(_on_host_gone)
+	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_left)
 
 	_host_button.pressed.connect(host)
@@ -65,8 +68,27 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _playing:
 		_pause_menu.visible = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+		_next_check -= delta
+		if _next_check <= 0.0:
+			_next_check = 0.5
+			_show_connection()
 	else:
 		_camera_pivot.rotate_y(delta * 0.06)
+
+
+## Frames per second, and how long a message to the host and back takes. The host sees
+## the slowest player's. Low fps = the computer is slow, high ping = the network is.
+func _show_connection() -> void:
+	_connection.text = "%d fps" % Engine.get_frames_per_second()
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet == null:
+		return
+	var ping := -1.0
+	for id in multiplayer.get_peers():
+		if multiplayer.is_server() or id == 1:
+			ping = maxf(ping, enet.get_peer(id).get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
+	if ping >= 0.0:
+		_connection.text += "   ping %d ms" % ping
 
 
 func _input(event: InputEvent) -> void:
@@ -208,6 +230,14 @@ func _on_player_added(player: Node) -> void:
 		_pause_info.text = "Others on your network can join with:\n" + "\n".join(_local_addresses())
 	else:
 		_pause_info.text = ""
+
+
+## By default ENet skips more and more position updates when the delay varies a lot, as
+## it does on Wi-Fi. There are so few of them that it's better to send them all.
+func _on_peer_connected(id: int) -> void:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet and (multiplayer.is_server() or id == 1): # others are reached through the host
+		enet.get_peer(id).throttle_configure(5000, 2, 0)
 
 
 func _on_peer_left(id: int) -> void:
