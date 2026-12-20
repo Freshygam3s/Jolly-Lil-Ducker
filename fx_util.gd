@@ -36,6 +36,20 @@ static func soft_quad(size: float, tint: Color, hardness: float, fade_near_surfa
 	return q
 
 
+## First piece of the map between two points, {} if there's none. Players, dummies and
+## globes don't count.
+static func map_between(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dictionary:
+	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
+	var exclude: Array[RID] = []
+	while true:
+		query.exclude = exclude
+		var result := space.intersect_ray(query)
+		if result.is_empty() or result.collider is StaticBody3D and not result.collider.has_method("take_damage"):
+			return result
+		exclude.append(result.rid)
+	return {}
+
+
 ## Scale-over-lifetime curve from (time 0..1, value) points.
 static func curve(points: Array, max_value := 2.0) -> CurveTexture:
 	var c := Curve.new()

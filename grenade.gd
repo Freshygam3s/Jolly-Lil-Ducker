@@ -3,7 +3,7 @@ extends RigidBody3D
 ## Throwable snow globe grenade.
 ##
 ##   ICE_MOLOTOV  shatters on first impact -> IceField on the ground
-##                (shot out of the air by a candy cane shard -> IcicleStorm)
+##                (shot out of the air -> IcicleStorm)
 ##   SNOW_CLOUD   pops once it has landed and settled -> SnowCloud
 ##
 ## Usage:
@@ -149,6 +149,19 @@ func is_shootable() -> bool:
 	return kind == Kind.ICE_MOLOTOV and not _landed and not _pending and not _detonated
 
 
+## The flying ice molotov that gets shot down by something going from `from` to `to`, or
+## null. They are small and fast, so passing close by counts. `eye` is where it was shot from.
+static func passed_by(tree: SceneTree, from: Vector3, to: Vector3, eye: Vector3) -> Grenade:
+	for globe: Grenade in tree.get_nodes_in_group("globe"):
+		if not globe.is_shootable():
+			continue
+		var at := globe.global_position
+		var reach := globe.shoot_radius + globe.shoot_radius_per_metre * at.distance_to(eye)
+		if Geometry3D.get_closest_point_to_segment(at, from, to).distance_to(at) <= reach:
+			return globe
+	return null
+
+
 ## Gone without leaving ice on the ground (the icicle storm takes over).
 func shatter() -> void:
 	_detonated = true
@@ -158,11 +171,9 @@ func shatter() -> void:
 func _explode() -> void:
 	_detonated = true
 
-	# drop the effect onto the floor under the grenade (also works if it hit a wall)
+	# drop the effect onto the floor under the grenade (also works if it hit a wall or a duck)
 	var from := global_position + Vector3.UP * 0.2
-	var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 4.0)
-	query.exclude = [get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var hit := FxUtil.map_between(get_world_3d().direct_space_state, from, from + Vector3.DOWN * 4.0)
 	var pos: Vector3 = hit.get("position", global_position)
 
 	var fx: Node3D

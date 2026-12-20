@@ -200,7 +200,11 @@ func _draw_segment(i: int, middle: Vector2) -> void:
 	var affordable := _player.money >= weapon.price
 	var fade := 1.0 if affordable and not full else 0.45
 	draw_texture_rect(_icons[i], icon_rect, false, Color(1, 1, 1, fade))
-	_text(center + Vector2(0.0, 42.0), "%d  %s" % [i + 1, weapon.display_name], 17, Color(1, 1, 1, maxf(fade, 0.7)))
+	var title := "%d  %s" % [i + 1, weapon.display_name]
+	var title_size := 17
+	while title_size > 10 and _text_width(title, title_size) > (outer_radius - inner_radius) * 0.82: # long names
+		title_size -= 1
+	_text(center + Vector2(0.0, 42.0), title, title_size, Color(1, 1, 1, maxf(fade, 0.7)))
 	if full:
 		_text(center + Vector2(0.0, 64.0), "Full", 16, Color(1, 1, 1, 0.6))
 	else:
@@ -237,10 +241,13 @@ func _segment_shape(middle: Vector2, angle: float, outer: float) -> PackedVector
 
 func _text(at: Vector2, text: String, font_size: int, color: Color) -> void:
 	var font := get_theme_default_font()
-	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var from := at + Vector2(-width * 0.5, font_size * 0.35)
+	var from := at + Vector2(-_text_width(text, font_size) * 0.5, font_size * 0.35)
 	draw_string_outline(font, from, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, Color(0, 0, 0, 0.5 * color.a))
 	draw_string(font, from, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+
+func _text_width(text: String, font_size: int) -> float:
+	return get_theme_default_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 
 
 ## A picture of the weapon's own model, taken once when the game starts.

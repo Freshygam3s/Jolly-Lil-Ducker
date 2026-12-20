@@ -66,7 +66,7 @@ func _physics_process(delta: float) -> void:
 	query.hit_from_inside = true # eye pressed right into someone
 	var result := get_world_3d().direct_space_state.intersect_ray(query)
 
-	var globe := _globe_between(_sweep_from, result.get("position", next))
+	var globe := Grenade.passed_by(get_tree(), _sweep_from, result.get("position", next), _eye)
 	if globe:
 		set_physics_process(false)
 		hit_globe.emit(globe)
@@ -96,15 +96,3 @@ func _physics_process(delta: float) -> void:
 		t.tween_callback(queue_free)
 	else:
 		queue_free()
-
-
-## Globes are small and fast, so passing close by counts as a hit.
-func _globe_between(from: Vector3, to: Vector3) -> Grenade:
-	for globe: Grenade in get_tree().get_nodes_in_group("globe"):
-		if not globe.is_shootable():
-			continue
-		var at := globe.global_position
-		var reach := globe.shoot_radius + globe.shoot_radius_per_metre * at.distance_to(_eye)
-		if Geometry3D.get_closest_point_to_segment(at, from, to).distance_to(at) <= reach:
-			return globe
-	return null

@@ -10,8 +10,11 @@ extends Node3D
 ##   keys 1-9 also select a slot directly. All snow globes share one slot, and they
 ##   come out in the order you got them: look at the globe to see which one it is.
 ##   B opens the buy menu (buy_menu.gd), which refills weapons through refill().
-##   Combo: throw the ice molotov, shoot it out of the air with the candy cane, and
-##   icicles rain down below it.
+##   Combo: throw the ice molotov, shoot it out of the air with any weapon that
+##   shoots, and icicles rain down below it.
+##   Snowball launcher: hold attack. Whoever it hits is slowed down for a moment.
+##   Coal launcher: arcs far and explodes, which also hurts you if you stand too close.
+##   Both have to be bought, and are gone again after the last shot.
 ##   Candy cane: hold attack to shoot shards, R reloads (also automatic when the
 ##   magazine is empty). When every magazine is gone the duck bites the tip off, and
 ##   from then on attack stabs and right click backstabs: 150 damage from behind,
@@ -78,6 +81,16 @@ const MOUTH := Vector3(0.0, -0.1, -0.11)
 const CANE_LENGTH := 3.2
 const CANE_MAG_SIZE := 20
 const CANE_MAGS := 3 # including the one that's loaded
+const SNOWBALL_MAG_SIZE := 12
+const SNOWBALL_MAGS := 3
+const COAL_MAG_SIZE := 4
+const COAL_MAGS := 3
+
+const SNOWBALL_LAUNCHER := preload("res://Models/Snowball_Launcher.glb")
+const COAL_LAUNCHER := preload("res://Models/Coal_Launcher.glb")
+# Where the ammo goes in and where the smoke comes out, in model units.
+const LAUNCHER_TOP := Vector3(0.0, 1.2, -0.4)
+const COAL_CHIMNEY := Vector3(0.0, 1.5, -0.98)
 # How far from directly behind someone still counts as behind, in degrees.
 const BACKSTAB_ANGLE := 60.0
 
@@ -92,10 +105,18 @@ const CANE_SHARD_HEAD_DAMAGE := 22.5
 const CANE_STAB_DAMAGE := 35.0
 const CANE_STAB_HEAD_DAMAGE := 52.5
 const CANE_BACKSTAB_DAMAGE := 150.0 # head or body
+const SNOWBALL_DAMAGE := 20.0
+const SNOWBALL_HEAD_DAMAGE := 30.0
+const COAL_DAMAGE := 80.0 # when the coal itself hits somebody
+const COAL_HEAD_DAMAGE := 120.0
+const COAL_BLAST_DAMAGE := 60.0 # right next to the explosion, a quarter of it at the edge
+const COAL_BLAST_RADIUS := 2.5
 # The snow cloud only hides people, so it does no damage.
 
 # ---- Prices in the buy menu. How money is earned is set in player.gd.
 const CANDY_CANE_PRICE := 1000 # a new, unbitten one with every magazine full
+const SNOWBALL_LAUNCHER_PRICE := 1200 # with every magazine full, and also to fill it up again
+const COAL_LAUNCHER_PRICE := 2500
 
 # ---- The snow globes aren't for sale. You get a random one after this many kills
 # (also random, somewhere from MIN to MAX).
@@ -118,6 +139,7 @@ var globes: Array[int] = []
 
 var _enabled := true
 var _throw_count := 0
+var _shot_count := 0
 var _globe_gone := false   # thrown it, but the next one isn't out yet
 var _trigger := false      # attack is being held on a weapon that shoots
 var _next_shot := 0.0      # in Time.get_ticks_msec()
@@ -175,12 +197,18 @@ func _ready() -> void:
 			weapons.append(cloud)
 		if candy_cane and candy_cane_sharp:
 			weapons.append(_cane_weapon())
+		weapons.append(_snowball_weapon())
+		weapons.append(_coal_weapon())
 	else:
 		# resources from the editor are shared between all players: give each its own ammo
 		for i in weapons.size():
 			weapons[i] = weapons[i].duplicate() as WeaponData
 	for w in weapons:
 		w.full_reserve = w.reserve
+		if w.start_empty:
+			w.ammo = 0
+			w.reserve = 0
+	LauncherFx.warm_up()
 
 	var globe_slot := []
 	for i in weapons.size():
@@ -250,10 +278,66 @@ func _cane_weapon() -> WeaponData:
 	w.hold_position = Vector3(0.27, -0.22, -0.42)
 	# the point of the straight part you hold it by; the sharp model sits 3.34 to the side
 	w.hold_center = Vector3(-1.0, 0.0, 0.4)
+	w.muzzle = Vector3(0.0, 0.0, CANE_LENGTH)
 	w.sharp_center = w.hold_center + Vector3(3.342776, 0.0, 0.0)
 	# the straight part runs along the model's +Z. Held like a gun: hook down as the handle
 	w.hold_rotation_degrees = _aim(Vector3(-0.15, 0.2, -1.0), Vector3.LEFT)
 	w.sharp_rotation_degrees = _aim(Vector3(-0.2, 0.45, -1.0), Vector3.LEFT)
+	return w
+
+
+func _snowball_weapon() -> WeaponData:
+	var w := _launcher(SNOWBALL_LAUNCHER, LauncherShot.Kind.SNOWBALL, SNOWBALL_MAG_SIZE, SNOWBALL_MAGS)
+	w.display_name = "Snowball Launcher"
+	w.description = "Slows down\nwhoever it hits"
+	w.price = SNOWBALL_LAUNCHER_PRICE
+	w.shard_damage = SNOWBALL_DAMAGE
+	w.shard_head_damage = SNOWBALL_HEAD_DAMAGE
+	w.slow = 0.7
+	w.slow_time = 1.0
+	w.fire_interval = 0.35
+	w.shard_speed = 50.0
+	w.shot_gravity = 6.0
+	w.shot_radius = 0.06
+	w.kick = 1.3
+	w.muzzle = Vector3(0.0, 0.0, 2.95) # the end of the barrel
+	return w
+
+
+func _coal_weapon() -> WeaponData:
+	var w := _launcher(COAL_LAUNCHER, LauncherShot.Kind.COAL, COAL_MAG_SIZE, COAL_MAGS)
+	w.display_name = "Coal Launcher"
+	w.description = "Explodes.\nKeep your distance"
+	w.price = COAL_LAUNCHER_PRICE
+	w.shard_damage = COAL_DAMAGE
+	w.shard_head_damage = COAL_HEAD_DAMAGE
+	w.blast_damage = COAL_BLAST_DAMAGE
+	w.blast_radius = COAL_BLAST_RADIUS
+	w.fire_interval = 0.9
+	w.reload_time = 1.8
+	w.shard_speed = 28.0
+	w.shot_gravity = 12.0
+	w.shot_radius = 0.07
+	w.kick = 2.5
+	w.muzzle = Vector3(0.0, 0.0, 2.4)
+	return w
+
+
+## What the two launchers have in common.
+func _launcher(model: PackedScene, kind: LauncherShot.Kind, mag_size: int, mags: int) -> WeaponData:
+	var w := WeaponData.new()
+	w.model = model
+	w.is_grenade = false
+	w.start_empty = true
+	w.shot_kind = kind
+	w.shard_model = LauncherFx.SNOWBALL_SCENE if kind == LauncherShot.Kind.SNOWBALL else LauncherFx.COAL_SCENE
+	w.ammo = mag_size
+	w.max_ammo = mag_size
+	w.reserve = mag_size * (mags - 1)
+	w.hold_scale = 0.1 # ~40 cm long
+	w.hold_position = Vector3(0.24, -0.21, -0.42)
+	w.hold_rotation_degrees = _aim(Vector3(-0.08, 0.05, -1.0)) # the barrel runs along the model's +Z
+	w.icon_rotation_degrees = Vector3(12.0, 65.0, 0.0)
 	return w
 
 
@@ -379,7 +463,8 @@ func _next_in_slot(slot: int) -> int:
 
 
 func _has_any(index: int) -> bool:
-	return not weapons[index].is_grenade or weapons[index].ammo > 0
+	var w := weapons[index]
+	return w.ammo + w.reserve > 0 if w.is_grenade or w.start_empty else true
 
 
 func equip(i: int) -> void:
@@ -471,6 +556,7 @@ func refill(index: int) -> bool:
 		add_ammo(index)
 		return true
 	var in_hand := index == _index
+	var is_new := not _has_any(index)
 	if in_hand and _state in [State.BITING, State.STABBING, State.BACKSTABBING]:
 		return false
 	w.sharpened = false
@@ -480,6 +566,8 @@ func refill(index: int) -> bool:
 	if in_hand:
 		_state = State.IDLE # no need to finish a reload
 		_show_held()
+	elif is_new:
+		equip(index)
 	return true
 
 
@@ -509,6 +597,10 @@ func _build_held(w: WeaponData) -> void:
 		_flakes = _make_snow(w.hold_center)
 		_model.add_child(_flakes)
 	add_child(pivot)
+	if w.shot_kind == LauncherShot.Kind.COAL:
+		var smoke := LauncherFx.chimney_smoke()
+		smoke.position = COAL_CHIMNEY * w.hold_scale
+		pivot.add_child(smoke)
 
 	# raise it into view
 	pivot.position = w.hold_position + Vector3(0.0, -0.5, 0.0)
@@ -660,15 +752,19 @@ func _try_start_shake() -> void:
 	if _state != State.IDLE or _index < 0:
 		return
 	var w := weapons[_index]
+	if w.shard_model and not w.sharpened and w.ammo + w.reserve > 0:
+		if _held == null:
+			return
+		if w.ammo > 0:
+			_trigger = true
+			_shoot(w)
+		else:
+			_reload() # an earlier reload was cancelled
+		return
 	if w.is_melee:
 		if _held == null:
 			return
-		if w.shard_model and not w.sharpened and w.ammo > 0:
-			_trigger = true
-			_shoot(w)
-		elif w.shard_model and not w.sharpened and w.reserve > 0:
-			_reload() # an earlier reload was cancelled
-		elif w.sharp_model and not w.sharpened:
+		if w.sharp_model and not w.sharpened:
 			_bite(w)
 		else:
 			_stab(w)
@@ -772,20 +868,24 @@ func _switch_to_available() -> void:
 	_show_held() # nothing left to hold: empty hands
 
 
-# ---------------------------------------------------------------- candy cane
+# ---------------------------------------------------------------- shooting
 
-## Fires one shard, unless the last one was too recent. An empty magazine starts a
-## reload, and the very last shard starts the bite.
+## Fires one shot, unless the last one was too recent. An empty magazine starts a
+## reload. The candy cane's very last shard starts the bite.
 func _shoot(w: WeaponData) -> void:
 	var now := Time.get_ticks_msec()
 	if now < _next_shot:
 		return
 	_next_shot = now + w.fire_interval * 1000.0
 
-	# where the end of the cane is, so the shard can be seen coming out of it
+	# where the end of the barrel is, so the shot can be seen coming out of it
 	var rest := Transform3D(Basis.from_euler(_hold_rotation(w) * (PI / 180.0)), w.hold_position)
-	var muzzle := global_transform * (rest * Vector3(0.0, 0.0, CANE_LENGTH * w.hold_scale))
-	_rpc_spawn_shard.rpc(_index, _camera.global_position, muzzle, -_camera.global_basis.z)
+	var muzzle := global_transform * (rest * (w.muzzle * w.hold_scale))
+	if w.shot_kind == LauncherShot.Kind.NONE:
+		_rpc_spawn_shard.rpc(_index, _camera.global_position, muzzle, -_camera.global_basis.z)
+	else:
+		_shot_count += 1
+		_rpc_spawn_shot.rpc(_index, _shot_count, _camera.global_position, muzzle, -_camera.global_basis.z)
 	w.ammo -= 1
 	ammo_changed.emit(w)
 	if w.ammo <= 0 and w.reserve > 0:
@@ -795,6 +895,11 @@ func _shoot(w: WeaponData) -> void:
 		_state = State.BITING # no switching away before the bite
 		await get_tree().create_timer(0.25).timeout
 		_bite(w)
+	elif w.ammo <= 0:
+		_trigger = false
+		await get_tree().create_timer(0.5).timeout
+		if current_weapon() == w and _state == State.IDLE and not _has_any(_index):
+			_scroll(-1) # back to the cane, unless a new one was bought just now
 
 
 func _reload() -> void:
@@ -820,6 +925,8 @@ func _finish_reload(w: WeaponData) -> void:
 
 ## Twirls the cane around its hook. Used by the holder and by everyone watching.
 func _reload_anim(pivot: Node3D, w: WeaponData) -> Tween:
+	if w.shot_kind != LauncherShot.Kind.NONE:
+		return _launcher_reload_anim(pivot, w)
 	var rest_rot := Quaternion.from_euler(_hold_rotation(w) * (PI / 180.0))
 	var spin := func(angle: float) -> void:
 		pivot.quaternion = Quaternion(Vector3.RIGHT, angle) * rest_rot
@@ -836,6 +943,31 @@ func _reload_anim(pivot: Node3D, w: WeaponData) -> Tween:
 	return t
 
 
+## Tips the barrel up while three lumps drop in at the top, each with a jolt.
+func _launcher_reload_anim(pivot: Node3D, w: WeaponData) -> Tween:
+	var rest_rot := Quaternion.from_euler(_hold_rotation(w) * (PI / 180.0))
+	var up_rot := Quaternion(Vector3.RIGHT, deg_to_rad(28.0)) * rest_rot
+	var down := w.hold_position + Vector3(-0.03, -0.02, -0.06)
+	if _pose_tween:
+		_pose_tween.kill()
+	_pose_tween = pivot.create_tween()
+	var t := _pose_tween
+	t.tween_property(pivot, "position", down, w.reload_time * 0.2) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(pivot, "quaternion", up_rot, w.reload_time * 0.2) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	for i in 3:
+		t.tween_callback(LauncherFx.load_lump.bind(w.shot_kind, pivot, LAUNCHER_TOP * w.hold_scale, w.reload_time * 0.14))
+		t.tween_interval(w.reload_time * 0.14)
+		t.tween_property(pivot, "position", down + Vector3(0.0, -0.02, 0.0), w.reload_time * 0.02)
+		t.tween_property(pivot, "position", down, w.reload_time * 0.04)
+	t.tween_property(pivot, "position", w.hold_position, w.reload_time * 0.2) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(pivot, "quaternion", rest_rot, w.reload_time * 0.2) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	return t
+
+
 ## Runs on every peer. Only the shooter's copy deals damage.
 @rpc("authority", "call_local", "reliable")
 func _rpc_spawn_shard(index: int, eye: Vector3, muzzle: Vector3, dir: Vector3) -> void:
@@ -848,6 +980,79 @@ func _rpc_spawn_shard(index: int, eye: Vector3, muzzle: Vector3, dir: Vector3) -
 		shard.hit_globe.connect(_on_globe_hit)
 	if _held:
 		_recoil(_held, w)
+
+
+## Runs on every peer: a snowball or a lump of coal flies out. Only the shooter's copy
+## decides what it hits, and then everyone gets _rpc_shot_landed.
+@rpc("authority", "call_local", "reliable")
+func _rpc_spawn_shot(index: int, number: int, eye: Vector3, muzzle: Vector3, dir: Vector3) -> void:
+	var w := weapons[index]
+	var scene := get_tree().current_scene
+	var shot := LauncherShot.new()
+	shot.name = "Shot_%s_%d" % [_thrower.name, number] # same on every peer
+	scene.add_child(shot)
+	shot.fire(w, eye, muzzle, dir, _thrower, _is_local)
+	if _is_local:
+		shot.landed.connect(_on_shot_landed.bind(index, number))
+	LauncherFx.muzzle(w.shot_kind, scene, muzzle, dir)
+	if _held:
+		_recoil(_held, w)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_shot_landed(index: int, number: int, at: Vector3, normal: Vector3, sticks: bool) -> void:
+	var scene := get_tree().current_scene
+	var shot := scene.get_node_or_null("Shot_%s_%d" % [_thrower.name, number]) as LauncherShot
+	if shot:
+		shot.finish()
+	var w := weapons[index]
+	if w.shot_kind == LauncherShot.Kind.COAL:
+		LauncherFx.coal_blast(scene, at, normal, w.blast_radius, sticks)
+	else:
+		LauncherFx.snow_splat(scene, at, normal, sticks)
+
+
+func _on_shot_landed(at: Vector3, normal: Vector3, body: Node, shape: int, globe: Grenade, index: int, number: int) -> void:
+	var w := weapons[index]
+	var on_map := body is StaticBody3D and not body.has_method("take_damage")
+	_rpc_shot_landed.rpc(index, number, at, normal, on_map)
+	if globe:
+		_on_globe_hit(globe)
+	if body and _can_hurt(body):
+		var headshot := is_head(body, shape)
+		var amount := w.shard_head_damage if headshot else w.shard_damage
+		if w.slow < 1.0:
+			_rpc_slowing_hit.rpc(body.get_path(), amount, w.slow, w.slow_time)
+		else:
+			_rpc_hit.rpc(body.get_path(), amount)
+		hit_landed.emit(headshot)
+	if w.blast_radius > 0.0:
+		_blast(at + normal * 0.1, w, body)
+
+
+## Shooter only: hurts everyone close to an explosion, unless there's a wall in between.
+## `direct` is whoever the coal itself hit, they already got the full damage.
+func _blast(at: Vector3, w: WeaponData, direct: Node) -> void:
+	var ball := SphereShape3D.new()
+	ball.radius = w.blast_radius
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = ball
+	query.transform.origin = at
+	query.collision_mask = 2 # players and dummies
+	var done: Array[Node] = [direct]
+	for touched in get_world_3d().direct_space_state.intersect_shape(query, 64):
+		var body := touched.collider as Node3D
+		if body in done or not _can_hurt(body):
+			continue
+		done.append(body)
+		var middle := body.global_position + Vector3.UP * 0.3
+		if not FxUtil.map_between(get_world_3d().direct_space_state, at, middle).is_empty():
+			continue
+		var distance := maxf(at.distance_to(middle) - 0.3, 0.0) # a duck is about this thick
+		var amount := w.blast_damage * lerpf(1.0, 0.25, minf(distance / w.blast_radius, 1.0))
+		_rpc_hit.rpc(body.get_path(), roundf(amount))
+		if body != _thrower:
+			hit_landed.emit(false)
 
 
 ## Can we hurt this? Not the map, and not our own team.
@@ -900,12 +1105,14 @@ func _recoil(pivot: Node3D, w: WeaponData) -> void:
 	if _pose_tween:
 		_pose_tween.kill()
 	var rest_rot := Quaternion.from_euler(_hold_rotation(w) * (PI / 180.0))
-	pivot.position = w.hold_position + Vector3(0.0, 0.01, 0.05)
-	pivot.quaternion = Quaternion(Vector3.RIGHT, deg_to_rad(5.0)) * rest_rot
+	pivot.position = w.hold_position + Vector3(0.0, 0.01, 0.05) * w.kick
+	pivot.quaternion = Quaternion(Vector3.RIGHT, deg_to_rad(5.0) * w.kick) * rest_rot
 	_pose_tween = pivot.create_tween().set_parallel(true)
 	_pose_tween.tween_property(pivot, "position", w.hold_position, w.fire_interval * 0.8)
 	_pose_tween.tween_property(pivot, "quaternion", rest_rot, w.fire_interval * 0.8)
 
+
+# ---------------------------------------------------------------- candy cane
 
 func _bite(w: WeaponData) -> void:
 	_state = State.BITING
@@ -1174,6 +1381,16 @@ func _rpc_hit(target: NodePath, damage: float) -> void:
 	var body := get_node_or_null(target)
 	if body and body.has_method("take_damage"):
 		body.take_damage(damage, _thrower) # only the target's owner applies it
+
+
+## Like _rpc_hit, but it also slows them down for a moment.
+@rpc("authority", "call_local", "reliable")
+func _rpc_slowing_hit(target: NodePath, damage: float, slow: float, seconds: float) -> void:
+	var body := get_node_or_null(target)
+	if body and body.has_method("apply_ice"):
+		body.apply_ice(damage, slow, seconds, _thrower)
+	elif body and body.has_method("take_damage"):
+		body.take_damage(damage, _thrower)
 
 
 # ---------------------------------------------------------------- telling other players

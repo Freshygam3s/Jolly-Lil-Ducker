@@ -159,17 +159,8 @@ func _hit_somebody(tip: Vector3) -> bool:
 	return true
 
 
-## First piece of the map in that direction; players and dummies don't count.
 func _ray(from: Vector3, motion: Vector3) -> Dictionary:
-	var query := PhysicsRayQueryParameters3D.create(from, from + motion, 1)
-	var exclude: Array[RID] = []
-	while true:
-		query.exclude = exclude
-		var result := get_world_3d().direct_space_state.intersect_ray(query)
-		if result.is_empty() or result.collider is StaticBody3D and not result.collider.has_method("take_damage"):
-			return result
-		exclude.append(result.rid)
-	return {}
+	return FxUtil.map_between(get_world_3d().direct_space_state, from, from + motion)
 
 
 # ---------------------------------------------------------------- looks

@@ -1,7 +1,7 @@
 class_name WeaponData
 extends Resource
-## One weapon slot. WeaponManager builds the two globe grenades and the candy cane
-## for you, but you can also make these in the editor
+## One weapon slot. WeaponManager builds the snow globes, the candy cane and the
+## launchers for you, but you can also make these in the editor
 ## (right-click in FileSystem -> New Resource -> WeaponData) for other weapons.
 
 @export var display_name := "Weapon"
@@ -17,6 +17,8 @@ extends Resource
 @export_group("Getting it")
 ## What it costs in the buy menu (buy_menu.gd). 0 = not for sale.
 @export var price := 0
+## You don't have it until you buy it, and it's gone again once it has been shot empty.
+@export var start_empty := false
 ## One of the things you can randomly get for kills, see count_kill() in weapon_manager.gd.
 @export var random_reward := false
 ## Shown in the middle of the buy menu. Keep the lines short.
@@ -42,7 +44,7 @@ var full_reserve := 0
 @export_group("Shards")
 ## If set, attack shoots these (hold to keep firing). `ammo` is what's in the
 ## magazine and `max_ammo` is the magazine size. When the magazine and the reserve
-## are both empty the weapon turns into its sharp model, see Melee.
+## are both empty the weapon turns into its sharp model if it has one, see Melee.
 @export var shard_model: PackedScene
 ## Shards left outside the magazine.
 @export var reserve := 0
@@ -51,6 +53,25 @@ var full_reserve := 0
 @export var shard_speed := 80.0
 ## Seconds between shots.
 @export var fire_interval := 0.3
+## Where they come out, in model units from the hand.
+@export var muzzle := Vector3.ZERO
+## How hard it kicks back. 1 = like the candy cane.
+@export var kick := 1.0
+
+@export_group("Launcher")
+## For weapons that shoot something else than shards. It flies in an arc, and
+## `shard_model` (with a radius of 1) is what it looks like.
+@export var shot_kind := LauncherShot.Kind.NONE
+## How fast it drops, in m/s2. 9.8 = like everything else.
+@export var shot_gravity := 9.8
+## How thick it is, in metres. Bigger = easier to hit with.
+@export var shot_radius := 0.07
+## Anyone it hits moves this much slower (0.7 = at 70% speed) for `slow_time` seconds.
+@export var slow := 1.0
+@export var slow_time := 0.0
+## Explodes: damage to everyone else close by, less towards the edge. Also to yourself!
+@export var blast_damage := 0.0
+@export var blast_radius := 0.0
 
 @export_group("Melee")
 ## Attack stabs instead of throwing (set is_grenade to false).

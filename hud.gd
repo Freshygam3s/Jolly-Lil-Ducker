@@ -170,6 +170,9 @@ func _refresh_weapons(_weapon: WeaponData) -> void:
 		else:
 			ammo.text = ""
 		var empty := uses_ammo and w.ammo <= 0
+		if w.start_empty and w.ammo + w.reserve <= 0: # not yours yet
+			ammo.text = "$%d" % w.price
+			empty = false
 		if w.random_reward: # all the snow globes together
 			ammo.text = "%d / %d" % [_weapons.globes.size(), WeaponManager.GLOBES_MAX]
 			empty = _weapons.globes.is_empty()
